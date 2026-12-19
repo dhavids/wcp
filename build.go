@@ -1,11 +1,11 @@
 //go:build ignore
 
-// Keep README.md and DEV.md's flag references honest against the
+// Keep COMMANDS.md and DEV.md's flag references honest against the
 // real CLI grammar.
 //
 // generate() captures `wcp -h`'s and `server --help`'s actual output
 // (via `go run`, not a hand-copied string) and writes it into the
-// GENERATED blocks in README.md (client usage) and DEV.md (server
+// GENERATED blocks in COMMANDS.md (client usage) and DEV.md (server
 // flags reference), so neither doc can quietly drift out of sync
 // with a flag that got renamed, added, or removed.
 //
@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	readmePath = "README.md"
-	devPath    = "DEV.md"
+	commandsPath = "COMMANDS.md"
+	devPath      = "DEV.md"
 
 	clientStart = "<!-- BEGIN GENERATED: wcp -h (build.go) -->"
 	clientEnd   = "<!-- END GENERATED: wcp -h -->"
@@ -53,8 +53,8 @@ func run(args []string) int {
 		return 1
 	}
 
-	readme, readmeChanged, err := updateBlock(
-		readmePath, clientStart, clientEnd, fence(clientHelp),
+	commands, commandsChanged, err := updateBlock(
+		commandsPath, clientStart, clientEnd, fence(clientHelp),
 	)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "build:", err)
@@ -69,18 +69,18 @@ func run(args []string) int {
 	}
 
 	if checkOnly {
-		if readmeChanged || devChanged {
+		if commandsChanged || devChanged {
 			fmt.Fprintln(
 				os.Stderr, "build: generated blocks are stale — run `go run build.go`",
 			)
 			return 1
 		}
-		fmt.Println("build: README.md/DEV.md flag references verified, no drift")
+		fmt.Println("build: COMMANDS.md/DEV.md flag references verified, no drift")
 		return 0
 	}
 
-	if readmeChanged {
-		if err := os.WriteFile(readmePath, readme, 0o644); err != nil {
+	if commandsChanged {
+		if err := os.WriteFile(commandsPath, commands, 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, "build:", err)
 			return 1
 		}
@@ -91,7 +91,7 @@ func run(args []string) int {
 			return 1
 		}
 	}
-	fmt.Println("build: README.md/DEV.md flag references regenerated")
+	fmt.Println("build: COMMANDS.md/DEV.md flag references regenerated")
 	return 0
 }
 

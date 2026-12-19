@@ -264,7 +264,7 @@ direct access.
 ## Keeping these docs honest
 
 `build.go` captures `wcp -h` and `server --help`'s *real* output into
-this file and `README.md`'s GENERATED blocks — never hand-edit
+this file and `COMMANDS.md`'s GENERATED blocks — never hand-edit
 between the `BEGIN GENERATED`/`END GENERATED` markers, it'll just get
 overwritten.
 
