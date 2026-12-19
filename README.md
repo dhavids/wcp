@@ -99,10 +99,11 @@ Starting with the machine needs admin rights once, when you install:
   administrator shell. It adds a start-up task; no password is stored.
 - **macOS:** `sudo "$(command -v wcp)" serve --install` (likewise for
   `--uninstall`). It adds a launchd daemon that runs as you.
-- **Linux:** run `wcp serve --install` as yourself. If your system
-  needs an admin to let your services start at boot, it prints the one
-  command to run (`sudo loginctl enable-linger <you>`); until then the
-  server starts when you log in.
+- **Linux:** run `wcp serve --install` as yourself, logged in directly
+  (SSH or the desktop, not `su`). Most systems let it start at boot
+  with no admin step. Minimal servers without polkit need an admin once:
+  wcp says so and prints the command (`sudo loginctl enable-linger
+  <you>`); until then the server starts when you log in.
 
 Only one server can use a data folder at a time: a second one exits
 straight away and names the first.

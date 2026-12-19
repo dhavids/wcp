@@ -45,6 +45,13 @@ WantedBy=default.target
 	}
 
 	if err := systemctlUser("daemon-reload"); err != nil {
+		// su and some SSH setups leave no systemd user session to talk to
+		if strings.Contains(err.Error(), "bus") {
+			return fmt.Errorf("there is no systemd user session for %s — log in "+
+				"directly (SSH or the desktop, not su), or have an admin run "+
+				"sudo loginctl enable-linger %s, then try again",
+				os.Getenv("USER"), os.Getenv("USER"))
+		}
 		return fmt.Errorf("loading the unit: %w", err)
 	}
 	if err := systemctlUser("enable", "--now", serveUnitName); err != nil {
@@ -89,6 +96,10 @@ func serveAutostartNote() string {
 	if err != nil || strings.TrimSpace(string(out)) != "Linger=no" {
 		return ""
 	}
-	return "until you run this once, it starts when you log in rather than " +
-		"at boot: sudo loginctl enable-linger " + user
+	why := "this system's rules don't let you allow it yourself"
+	if exec.Command("systemctl", "is-active", "--quiet", "polkit").Run() != nil {
+		why = "this system has no polkit, which would let you allow it yourself"
+	}
+	return "it starts when you log in, not at boot, until an admin runs this " +
+		"once (" + why + "): sudo loginctl enable-linger " + user
 }

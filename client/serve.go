@@ -144,11 +144,17 @@ func installServe(dataDir, listenHost string, port int) int {
 		return 1
 	}
 
+	// A note means it can't start at boot yet; the note says why
+	note := serveAutostartNote()
+	when := "now starts when this machine starts"
+	if note != "" {
+		when = "is installed"
+	}
 	if inUse {
-		printInfo("wcp serve now starts when this machine starts; not started " +
-			"now, since another server already runs on this data (" + other + ")")
+		printInfo("wcp serve " + when + "; not started now, since another " +
+			"server already runs on this data (" + other + ")")
 	} else {
-		printInfo("wcp serve now starts when this machine starts, and is running")
+		printInfo("wcp serve " + when + ", and is running")
 	}
 	printInfo("data: " + dataDir)
 	switch ip := host.TailnetIP(); {
@@ -160,8 +166,8 @@ func installServe(dataDir, listenHost string, port int) int {
 	default:
 		printWarn("Tailscale is not up yet — the server waits for it")
 	}
-	if note := serveAutostartNote(); note != "" {
-		printInfo(note)
+	if note != "" {
+		printWarn(note)
 	}
 	return 0
 }
