@@ -56,8 +56,8 @@ func requireStoredLogin() (user, token string, err error) {
 	}
 	if token == "" {
 		return "", "", fmt.Errorf(
-			"no access token configured — run wcp set token <token> " +
-				"(swcp --add-user prints it)",
+			"not signed in — run wcp join <line> with a join line from " +
+				"wcp add or wcp invite",
 		)
 	}
 	return user, token, nil
@@ -77,7 +77,7 @@ func tokenFor(user string) string {
 // runTokenVerb handles `wcp get/set/clear token`.
 func runTokenVerb(verb string, rest []string) int {
 	if verb == "set" && len(rest) != 1 {
-		printError("set token needs exactly one token (from swcp --add-user)")
+		printError("set token needs exactly one token")
 		return 1
 	}
 	if verb != "set" && len(rest) > 0 {
@@ -150,7 +150,7 @@ func checkLogin(user, token string) int {
 	if !ok {
 		printError(fmt.Sprintf(
 			"%s rejected user %q with this token — check both, or reissue it "+
-				"there (swcp --new-token %s)", host, user, user,
+				"there (wcp admin reset %s)", host, user, user,
 		))
 		return 1
 	}

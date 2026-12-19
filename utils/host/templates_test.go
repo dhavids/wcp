@@ -24,25 +24,6 @@ func TestRenderComposeFile(t *testing.T) {
 	}
 }
 
-func TestRenderSwcpBareMetalCallsBinaryDirectly(t *testing.T) {
-	swcp := renderSwcpBareMetal("/usr/local/bin/server", "/var/lib/wcp")
-	if contains(swcp, "docker exec") {
-		t.Fatalf("bare metal swcp should never shell into docker, got:\n%s", swcp)
-	}
-	want := `"/usr/local/bin/server" "$cmd" -data-dir "/var/lib/wcp" "$@"`
-	if !contains(swcp, want) {
-		t.Fatalf("expected a direct exec of the binary, got:\n%s", swcp)
-	}
-}
-
-func TestRenderSwcpDockerUsesDockerExec(t *testing.T) {
-	swcp := renderSwcpDocker("wcp")
-	want := `exec docker exec "wcp" /wcp-server "$cmd" -data-dir /data "$@"`
-	if !contains(swcp, want) {
-		t.Fatalf("expected a docker exec dispatch, got:\n%s", swcp)
-	}
-}
-
 func TestRenderComposeFilePublishesOnBindIP(t *testing.T) {
 	compose := renderComposeFile("wcp", "100.64.0.5:8081", "")
 	for _, want := range []string{`- "100.64.0.5:8081:8081"`, `"-addr", ":8081"`} {

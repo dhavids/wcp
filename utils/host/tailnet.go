@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// retryDelay is how long ServeTailnet waits before checking again for
+// retryDelay is how long Serve waits before checking again for
 // Tailscale, or before listening again after a failure.
 const retryDelay = 5 * time.Second
 
@@ -37,19 +37,23 @@ func TailnetIP() string {
 	return ""
 }
 
-// ServeTailnet serves dataDir on the Tailscale IP at port, so only the
-// tailnet can reach it. It waits for Tailscale to come up and listens
-// again whenever the listener stops; it only returns if the store
-// can't be opened.
-func ServeTailnet(dataDir string, port int) error {
+// Serve serves dataDir at listenHost:port, or on the Tailscale IP when
+// listenHost is "", waiting for Tailscale to come up; the caller holds
+// dataDir's lock (LockDataDir). It listens again whenever the listener
+// stops. It returns ErrPortInUse when another program has the port, or
+// an error when the store can't be opened.
+func Serve(dataDir, listenHost string, port int) error {
 	mux, err := newMux(dataDir)
 	if err != nil {
-		return err
+		return fmt.Errorf("server: %w", err)
 	}
 
 	waiting := false
 	for {
-		ip := TailnetIP()
+		ip := listenHost
+		if ip == "" {
+			ip = TailnetIP()
+		}
 		if ip == "" {
 			if !waiting {
 				log.Printf("server: waiting for Tailscale to come up")
@@ -62,6 +66,10 @@ func ServeTailnet(dataDir string, port int) error {
 
 		addr := net.JoinHostPort(ip, strconv.Itoa(port))
 		ln, err := net.Listen("tcp", addr)
+		if addrInUse(err) {
+			return fmt.Errorf("server: %w: %d on %s belongs to another program",
+				ErrPortInUse, port, ip)
+		}
 		if err != nil {
 			log.Printf("server: %v", err)
 			time.Sleep(retryDelay)

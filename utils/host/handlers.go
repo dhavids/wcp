@@ -45,6 +45,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{user}/check", a.handleCheck)
 	mux.HandleFunc("POST /{user}/invite", a.handleInvite)
 	mux.HandleFunc("GET /{user}/join/{code}", a.handleJoin)
+	a.browserRoutes(mux)
 	a.webRoutes(mux)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
 }

@@ -51,10 +51,16 @@ Usage:
   wcp <code|url> -o <file>       retrieve and save under a chosen name
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
   wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
-  wcp serve [--install|--uninstall]   host a server on this machine's tailnet IP
+  wcp serve [--install|--uninstall] [--host <ip>] [--port N]
+                                 host a server on this machine's tailnet IP,
+                                 or on --host
   wcp add <user> [--login]       on the server: create a user, print a join line
+  wcp admin users|reset|quota|retention   on the server: manage users
   wcp join <line>                sign this device in with a join line
   wcp invite                     print a join line for another of your devices
+  wcp invite --web               print a link that signs a browser in
+  wcp stop [server|client]       stop this machine's server, hotkey daemon,
+                                 or both
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one
@@ -96,8 +102,8 @@ Identity (no flags of their own):
   wcp set host <url>     store the wcp-host server to talk to
   wcp get host           print the stored host
   wcp clear host         forget the stored host
-  wcp set token <token>  store the wcp-host access token (swcp --add-user
-                         prints it); checked like set user
+  wcp set token <token>  store the wcp-host access token (wcp join sets
+                         it for you); checked like set user
   wcp get token          print the stored token
   wcp clear token        forget the stored token
   wcp set crid <value>   store a <username>-<key> pair in one call

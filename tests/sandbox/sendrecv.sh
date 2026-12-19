@@ -14,6 +14,7 @@ readonly HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SB="$HERE/sandbox.sh"
 readonly URL="${1:-http://cp-test.wcp:8081}"
 readonly SWCP="${SWCP:-}"
+readonly H_DATA="$(cd "$HERE/../.." && pwd)/files/sandbox/h/data"
 source "$HERE/../../utils/sh/print.sh"
 
 PASSED=0
@@ -70,7 +71,7 @@ issue_token() {
     if [[ -n "$SWCP" ]]; then
         out="$($SWCP --add-user "$1" 2>/dev/null || $SWCP --new-token "$1")"
     else
-        out="$(box h swcp --add-user "$1")"
+        out="$(box h server --add-user -data-dir "$H_DATA" "$1")"
     fi
     sed -n 's/^token: //p' <<< "$out"
 }

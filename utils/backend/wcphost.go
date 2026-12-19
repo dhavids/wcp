@@ -47,7 +47,7 @@ func UploadWcpHost(
 
 	resp, err := client(UploadMaxTime).Do(req)
 	if err != nil {
-		return "", fmt.Errorf("backend: wcp-host upload request: %w", err)
+		return "", requestError("wcp-host upload request", err)
 	}
 	defer resp.Body.Close()
 
@@ -95,7 +95,7 @@ func CreateInvite(
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {
-		return "", fmt.Errorf("backend: wcp-host invite request: %w", err)
+		return "", requestError("wcp-host invite request", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
@@ -139,7 +139,7 @@ func WcpHostUserExists(ctx context.Context, host, user, token string) (bool, err
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {
-		return false, fmt.Errorf("backend: wcp-host exists request: %w", err)
+		return false, requestError("wcp-host exists request", err)
 	}
 	defer resp.Body.Close()
 	return resp.StatusCode == http.StatusOK, nil
@@ -213,7 +213,7 @@ func getWcpHost(ctx context.Context, url, token string) ([]byte, error) {
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("backend: wcp-host request: %w", err)
+		return nil, requestError("wcp-host request", err)
 	}
 	defer resp.Body.Close()
 

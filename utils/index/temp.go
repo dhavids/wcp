@@ -142,8 +142,8 @@ func (s *Store) loadTemp(user string) (tempData, error) {
 // dropped the moment the rotation comes back around to reuse that
 // slot number, not on any per-entry timestamp check. slots is the
 // rotation size implied by the currently configured retention window;
-// a change in slots (the window was reconfigured via `swcp
-// set-retention`) takes effect for future rollovers without
+// a change in slots (the window was reconfigured via `wcp
+// admin retention`) takes effect for future rollovers without
 // retroactively touching entries already in slots that still exist
 // under the new count.
 func rolloverTemp(data *tempData, slots int, now time.Time) {

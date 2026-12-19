@@ -31,7 +31,7 @@ Description=wcp server (wcp serve)
 
 [Service]
 ExecStart=%s
-Restart=always
+Restart=on-failure
 RestartSec=5
 
 [Install]

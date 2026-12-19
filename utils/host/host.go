@@ -1,5 +1,5 @@
 // Package host is wcp-host's HTTP backend and admin tool: the server
-// binary and `swcp` run it, and so can the client binary itself.
+// binary and `wcp admin` run it, and so can the client binary itself.
 package host
 
 import (
@@ -25,7 +25,7 @@ var version = "dev"
 
 // Public functions
 
-// Run dispatches to the admin subcommands `swcp` forwards into, or
+// Run dispatches to the admin subcommands `wcp admin` calls, or
 // starts the HTTP server by default. buildVersion is the calling
 // binary's release tag.
 func Run(args []string, buildVersion string) int {
@@ -36,6 +36,8 @@ func Run(args []string, buildVersion string) int {
 			return runAddUser(args[1:])
 		case "--new-token":
 			return runNewToken(args[1:])
+		case "--list-users":
+			return runListUsers(args[1:])
 		case "--set-retention":
 			return runSetRetention(args[1:])
 		case "--set-quota":
@@ -83,6 +85,10 @@ func runServe(args []string) int {
 		return 2
 	}
 
+	if err := LockDataDir(*dataDir, "server on "+*addr); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	mux, err := newMux(*dataDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -113,7 +119,8 @@ func runAddUser(args []string) int {
 	}
 	if store.HasUser(user) {
 		fmt.Fprintf(os.Stderr,
-			"server: user %q already exists -- use --new-token to reissue\n", user)
+			"server: user %q already exists -- wcp admin reset %s issues a new "+
+				"token\n", user, user)
 		return 1
 	}
 	if err := store.CreateUser(user); err != nil {
@@ -121,7 +128,7 @@ func runAddUser(args []string) int {
 		return 1
 	}
 	fmt.Printf("created user %q\n", user)
-	return printNewToken(store, user)
+	return printToken(store.NewToken(user))
 }
 
 // runNewToken backs `server --new-token <name>`: replaces an existing
@@ -135,7 +142,49 @@ func runNewToken(args []string) int {
 		fmt.Fprintf(os.Stderr, "server: no user %q -- use --add-user\n", user)
 		return 1
 	}
-	return printNewToken(store, user)
+	return printToken(store.ResetToken(user))
+}
+
+// runListUsers backs `server --list-users`: one line per user with
+// their storage use and cap.
+func runListUsers(args []string) int {
+	fs, dataDir := addUserFlagSet()
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	store, err := index.NewStore(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	users, err := store.Users()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	window, err := readRetention(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	for _, user := range users {
+		used, err := store.TotalUsage(user, window, time.Now())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		quota, err := store.Quota(user)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Printf("%-16s %8.1f MB of %.0f MB\n", user,
+			float64(used)/(1<<20), float64(quota)/(1<<20))
+	}
+	if len(users) == 0 {
+		fmt.Println("no users yet")
+	}
+	return 0
 }
 
 // userCommand parses a one-username admin command, returning a nil
@@ -162,14 +211,14 @@ func userCommand(name string, args []string) (string, *index.Store, int) {
 	return user, store, 0
 }
 
-func printNewToken(store *index.Store, user string) int {
-	token, err := store.NewToken(user)
+// printToken prints a newly issued token on the "token:" line wcp
+// admin reads back.
+func printToken(token string, err error) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	fmt.Printf("token: %s\n", token)
-	fmt.Printf("on the client: wcp set user %s && wcp set token %s\n", user, token)
 	return 0
 }
 
@@ -182,7 +231,7 @@ func setRetentionFlagSet() (fs *flag.FlagSet, dataDir *string) {
 }
 
 // runSetRetention backs `server --set-retention <duration>` — the
-// server-wide temp-index window `swcp set-retention` forwards into.
+// server-wide temp-index window behind `wcp admin retention`.
 func runSetRetention(args []string) int {
 	fs, dataDir := setRetentionFlagSet()
 	if err := fs.Parse(args); err != nil {
@@ -217,8 +266,8 @@ func setQuotaFlagSet() (fs *flag.FlagSet, dataDir *string) {
 }
 
 // runSetQuota backs `server --set-quota <user> <size>` — overrides
-// one user's total storage cap, raised or lowered, which `swcp
-// set-quota` forwards into.
+// one user's total storage cap, raised or lowered, behind `wcp admin
+// quota`.
 func runSetQuota(args []string) int {
 	fs, dataDir := setQuotaFlagSet()
 	if err := fs.Parse(args); err != nil {

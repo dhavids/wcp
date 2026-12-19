@@ -4,10 +4,12 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -18,6 +20,17 @@ const (
 	RetrieveMaxTime = 30 * time.Second
 	// UploadMaxTime bounds a whole upload.
 	UploadMaxTime = 300 * time.Second
+	// BufferMaxTime bounds a buffer push, which is useless once stale.
+	BufferMaxTime = 30 * time.Second
+)
+
+var (
+	// ErrNoServer means the server's machine answered but no wcp server
+	// is listening there.
+	ErrNoServer = errors.New("no wcp server is running")
+
+	// ErrUnreachable means the server's machine did not answer at all.
+	ErrUnreachable = errors.New("can't reach the server")
 )
 
 // Public functions
@@ -37,7 +50,7 @@ func Retrieve(
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("backend: retrieval request: %w", err)
+		return nil, "", requestError("retrieval request", err)
 	}
 	defer resp.Body.Close()
 
@@ -58,12 +71,37 @@ func Retrieve(
 // client builds an http.Client whose connect phase is capped by
 // ConnectTimeout and whole-request time by maxTime — curl's
 // --connect-timeout and --max-time map onto different knobs in net/http.
+// A failed connection becomes ErrNoServer or ErrUnreachable.
 func client(maxTime time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: ConnectTimeout}
-	return &http.Client{
-		Timeout: maxTime,
-		Transport: &http.Transport{
-			DialContext: dialer.DialContext,
-		},
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, addr)
+		switch {
+		case err == nil:
+			return conn, nil
+		case connRefused(err):
+			return nil, fmt.Errorf("%w at %s — on that machine, start it with "+
+				"wcp serve --install", ErrNoServer, addr)
+		case ctx.Err() != nil:
+			return nil, err
+		default:
+			return nil, fmt.Errorf("%w at %s — that machine may be off, or this "+
+				"device is not on its tailnet", ErrUnreachable, addr)
+		}
 	}
+	return &http.Client{
+		Timeout:   maxTime,
+		Transport: &http.Transport{DialContext: dial},
+	}
+}
+
+// requestError words a failed request: a connection failure as it is,
+// anything else with what was being done.
+func requestError(what string, err error) error {
+	var urlErr *url.Error
+	failed := errors.Is(err, ErrNoServer) || errors.Is(err, ErrUnreachable)
+	if failed && errors.As(err, &urlErr) {
+		return fmt.Errorf("backend: %w", urlErr.Err)
+	}
+	return fmt.Errorf("backend: %s: %w", what, err)
 }

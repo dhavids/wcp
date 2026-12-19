@@ -38,6 +38,19 @@ func (s *Store) NewToken(user string) (string, error) {
 	return token, nil
 }
 
+// ResetToken issues user a fresh token and signs out every browser,
+// so a lost device or browser stops working. Returns the new token.
+func (s *Store) ResetToken(user string) (string, error) {
+	if err := s.BrowsersClear(user); err != nil {
+		return "", fmt.Errorf("index: resetting %s: %w", user, err)
+	}
+	token, err := s.NewToken(user)
+	if err != nil {
+		return "", fmt.Errorf("index: resetting %s: %w", user, err)
+	}
+	return token, nil
+}
+
 // CheckToken reports whether token is user's current access token.
 // A user with no token issued never matches.
 func (s *Store) CheckToken(user, token string) bool {

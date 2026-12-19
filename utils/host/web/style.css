@@ -86,3 +86,68 @@ pre {
 code { font-family: ui-monospace, Menlo, Consolas, monospace; }
 
 footer.hint { margin-top: 3rem; }
+
+h2 { margin: 0 0 0.5rem; font-size: 1.15rem; }
+h3 { margin: 2rem 0 0.5rem; font-size: 1rem; }
+
+.bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.panel {
+  margin: 1.5rem 0 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.panel .row { flex-wrap: wrap; }
+
+textarea {
+  display: block;
+  width: 100%;
+  margin: 0 0 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  resize: vertical;
+}
+
+select {
+  padding: 0.6rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+input[type="file"] { font-family: inherit; padding: 0.45rem 0.5rem; }
+
+.links { display: flex; gap: 1rem; }
+
+button.link {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 400;
+}
+
+button.small { padding: 0.3rem 0.75rem; font-size: 0.9rem; }
+
+table { width: 100%; border-collapse: collapse; }
+td { padding: 0.4rem 0.5rem 0.4rem 0; border-top: 1px solid var(--line); }
+td:last-child { text-align: right; padding-right: 0; }
+td.code {
+  width: 4.5rem;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+td.file { word-break: break-all; }
+td.when { color: var(--muted); font-size: 0.9rem; white-space: nowrap; }

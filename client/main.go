@@ -58,6 +58,10 @@ func runWcp(args []string) int {
 			return runJoin(args[1:])
 		case "invite":
 			return runInvite(args[1:])
+		case "admin":
+			return runAdmin(args[1:])
+		case "stop":
+			return runStop(args[1:])
 		}
 	}
 	if len(args) > 0 && args[0] == "check" {

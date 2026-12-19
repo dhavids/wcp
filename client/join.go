@@ -26,11 +26,17 @@ type joinBundle struct {
 	Key   string `json:"key"`
 }
 
-// runAdd handles `wcp add <user> [--port N] [--login]` on the server
-// machine: it creates the account in the local data directory and prints
-// a join line for the user's first device. --login also signs this
-// machine in as that user.
+// runAdd handles `wcp add <user> [--port N] [--login] [--host URL]` on
+// the server machine: it creates the account in whichever install
+// wcp admin finds and prints a join line for the user's first device.
+// --login also signs this machine in as that user.
 func runAdd(args []string) int {
+	args, target, err := parseAdminTarget(args)
+	if err != nil {
+		printError(err.Error())
+		return 2
+	}
+	usage := "usage: wcp add <username> [--port N] [--login] [--host <url>]"
 	port, login, user := defaultServePort, false, ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -50,14 +56,14 @@ func runAdd(args []string) int {
 			login = true
 		default:
 			if user != "" || strings.HasPrefix(args[i], "-") {
-				printError("usage: wcp add <username> [--port N] [--login]")
+				printError(usage)
 				return 2
 			}
 			user = args[i]
 		}
 	}
 	if user == "" {
-		printError("usage: wcp add <username> [--port N] [--login]")
+		printError(usage)
 		return 2
 	}
 	if err := config.ValidateUsername(user); err != nil {
@@ -65,33 +71,18 @@ func runAdd(args []string) int {
 		return 1
 	}
 
-	ip := host.TailnetIP()
-	if ip == "" {
-		printError("Tailscale is not up — the join line needs this machine's tailnet address")
+	hostURL := target.host
+	if hostURL == "" {
+		hostURL = tailnetHostURL(port)
+	}
+	if hostURL == "" {
+		printError("Tailscale is not up — the join line needs this machine's " +
+			"tailnet address, or pass the address devices use with --host")
 		return 1
 	}
-	bundle := joinBundle{Host: fmt.Sprintf("http://%s:%d", ip, port), User: user}
+	bundle := joinBundle{Host: hostURL, User: user}
 
-	dataDir, err := hostDataDir()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	store, err := index.NewStore(dataDir)
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if store.HasUser(user) {
-		printError(fmt.Sprintf("%s already exists — run wcp invite on one of "+
-			"their devices to add another", user))
-		return 1
-	}
-	if err := store.CreateUser(user); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if bundle.Token, err = store.NewToken(user); err != nil {
+	if bundle.Token, err = target.issueToken(user, true); err != nil {
 		printError(err.Error())
 		return 1
 	}
@@ -99,15 +90,14 @@ func runAdd(args []string) int {
 		printError(err.Error())
 		return 1
 	}
-
 	line, err := sealInvite(bundle, func(sealed []byte) (string, error) {
-		return store.InviteSet(user, sealed, time.Now())
+		return target.storeInvite(hostURL, user, bundle.Token, sealed)
 	})
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
-	printInfo("created " + user)
+	printInfo(fmt.Sprintf("created %s in %s", user, target.label()))
 	if login {
 		if err := storeLogin(bundle); err != nil {
 			printError(err.Error())
@@ -115,7 +105,7 @@ func runAdd(args []string) int {
 		}
 		printInfo("this machine is signed in as " + user)
 	}
-	if !serverListening(ip, port) {
+	if target.host == "" && !serverListening(host.TailnetIP(), port) {
 		printWarn("no server is answering yet — start it with wcp serve --install")
 	}
 	printJoinLine(line)
@@ -161,6 +151,12 @@ func runJoin(args []string) int {
 	if old, _ := config.ReadStoredUser(); old != "" && old != user {
 		printWarn("replacing this device's login as " + old)
 	}
+	if bundle.Key == "" {
+		if bundle.Key, _ = config.ReadStoredKey(); bundle.Key == "" {
+			printWarn("this line carries no key — copy it from another of your " +
+				"devices: wcp get key there, wcp set key <key> here")
+		}
+	}
 	if err := storeLogin(bundle); err != nil {
 		printError(err.Error())
 		return 1
@@ -169,11 +165,13 @@ func runJoin(args []string) int {
 	return checkLogin(bundle.User, bundle.Token)
 }
 
-// runInvite handles `wcp invite`: it prints a join line that signs
-// another device in as this device's user. A newer invite replaces it.
+// runInvite handles `wcp invite [--web]`: it prints a join line that
+// signs another device in as this device's user, or with --web a link
+// that signs a browser in. A newer invite replaces it.
 func runInvite(args []string) int {
-	if len(args) != 0 {
-		printError("usage: wcp invite")
+	web := len(args) == 1 && args[0] == "--web"
+	if len(args) != 0 && !web {
+		printError("usage: wcp invite [--web]")
 		return 2
 	}
 	hostURL, err := resolveWcpHost(&Flags{})
@@ -205,6 +203,17 @@ func runInvite(args []string) int {
 	if err != nil {
 		printError(err.Error())
 		return 1
+	}
+	if web {
+		// The browser link puts the code and key after "#", which
+		// browsers never send to the server
+		code := line[strings.LastIndex(line, "/")+1:]
+		printInfo(fmt.Sprintf(
+			"open in the browser to sign in (works once, for %d minutes):",
+			int(index.InviteLife.Minutes()),
+		))
+		fmt.Println(strings.TrimSuffix(hostURL, "/") + "/" + user + "#join=" + code)
+		return 0
 	}
 	printJoinLine(line)
 	return 0
@@ -266,6 +275,9 @@ func storeLogin(bundle joinBundle) error {
 	}
 	if err := config.WriteStoredToken(bundle.Token); err != nil {
 		return err
+	}
+	if bundle.Key == "" {
+		return nil
 	}
 	return config.WriteStoredKey(bundle.Key)
 }

@@ -227,7 +227,11 @@ func runUploadWithConfig(
 		body = []byte(encoded)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), backend.UploadMaxTime)
+	limit := backend.UploadMaxTime
+	if cfg.wcpMode == "buffer" {
+		limit = backend.BufferMaxTime
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	return uploadToWcpHost(f, cfg, ctx, body, uploadFilename, emitKey)
 }
@@ -252,6 +256,12 @@ func uploadToWcpHost(
 	assigned, err := backend.UploadWcpHost(
 		ctx, host, user, token, cfg.wcpMode, uploadFilename, bytes.NewReader(body),
 	)
+	if err != nil && cfg.wcpMode == "buffer" && ctx.Err() == context.DeadlineExceeded {
+		printError(fmt.Sprintf("the buffer push gave up after %s — too large for "+
+			"the buffer; upload it as a file or with wcp instead",
+			backend.BufferMaxTime))
+		return "", 1
+	}
 	if err != nil {
 		printError(err.Error())
 		return "", 1

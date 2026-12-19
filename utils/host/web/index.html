@@ -27,16 +27,85 @@
 
   <section id="share" data-view hidden>
     <p id="share-status" class="hint"></p>
-    <div id="share-file" hidden>
-      <p class="name" id="file-name"></p>
-      <p class="hint" id="file-size"></p>
-      <button id="file-download" type="button">Download</button>
-    </div>
-    <div id="share-text" hidden>
-      <pre id="text-body"></pre>
-      <button id="text-download" type="button">Download as a file</button>
-    </div>
+    <div id="share-result"></div>
     <p id="share-error" class="error" hidden></p>
+  </section>
+
+  <section id="signin" data-view hidden>
+    <h2>Sign this browser in as <span class="who"></span></h2>
+    <p class="hint">On a device already signed in to wcp, run
+      <code>wcp invite --web</code> and open the link it prints here. Or paste
+      the link, or a <code>wcp join</code> line, below.</p>
+    <form id="signin-form">
+      <div class="row">
+        <input id="signin-input" autocomplete="off" spellcheck="false">
+        <button type="submit">Sign in</button>
+      </div>
+    </form>
+    <p id="signin-status" class="hint"></p>
+    <p id="signin-error" class="error" hidden></p>
+  </section>
+
+  <section id="pin" data-view hidden>
+    <h2 id="pin-title"></h2>
+    <p id="pin-hint" class="hint"></p>
+    <form id="pin-form">
+      <div class="row">
+        <input id="pin-input" type="password" inputmode="numeric"
+          autocomplete="off" minlength="4" maxlength="64">
+        <button id="pin-button" type="submit"></button>
+      </div>
+    </form>
+    <p id="pin-status" class="hint"></p>
+    <p id="pin-error" class="error" hidden></p>
+    <p><button id="pin-other" class="link" type="button" hidden>Sign this
+      browser out</button></p>
+  </section>
+
+  <section id="home" data-view hidden>
+    <div class="bar">
+      <h2>Signed in as <span class="who"></span></h2>
+      <span class="links">
+        <button id="lock" class="link" type="button">Lock</button>
+        <button id="forget" class="link" type="button">Sign out</button>
+      </span>
+    </div>
+
+    <form id="upload-form" class="panel">
+      <label for="upload-text">Upload</label>
+      <p class="hint">Type or paste text, or pick a file. It is encrypted here
+        before it is sent.</p>
+      <textarea id="upload-text" rows="3" spellcheck="false"></textarea>
+      <div class="row">
+        <input id="upload-file" type="file">
+        <select id="upload-mode">
+          <option value="temp">Temporary (t)</option>
+          <option value="permanent">Permanent (p)</option>
+          <option value="buffer">Buffer</option>
+        </select>
+        <button type="submit">Upload</button>
+      </div>
+      <p id="upload-status" class="hint"></p>
+      <p id="upload-error" class="error" hidden></p>
+    </form>
+
+    <div id="viewer" class="panel" hidden>
+      <div class="bar">
+        <p class="name" id="viewer-title"></p>
+        <button id="viewer-close" class="link" type="button">Close</button>
+      </div>
+      <p id="viewer-status" class="hint"></p>
+      <div id="viewer-result"></div>
+      <p id="viewer-error" class="error" hidden></p>
+    </div>
+
+    <h3>Buffer</h3>
+    <table><tbody id="list-buffer"></tbody></table>
+    <h3>Temporary</h3>
+    <table><tbody id="list-temp"></tbody></table>
+    <h3>Permanent</h3>
+    <table><tbody id="list-perm"></tbody></table>
+    <p id="list-error" class="error" hidden></p>
   </section>
 
   <footer class="hint">Files are decrypted in this browser; the server only stores

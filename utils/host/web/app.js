@@ -1,9 +1,18 @@
-// The wcp web page: open a share code or link, decrypt it here and offer
-// it as a download (or show it, for text).
+// The wcp web page: open a share code or link, and on /<user> sign this
+// browser in to list, open and upload that user's files. Everything is
+// encrypted and decrypted here; the server only sees ciphertext.
 "use strict";
 
 (() => {
   const $ = (id) => document.getElementById(id);
+  const encoder = new TextEncoder();
+  const NAME_PREFIX = encoder.encode("wcp-name:");
+  const MAX_UPLOAD = 100 * 1024 * 1024;
+
+  // The user whose page this is, and their login, held in memory only
+  // while unlocked
+  let pageUser = "";
+  let login = null;
 
   function show(view) {
     for (const el of document.querySelectorAll("[data-view]")) el.hidden = el.id !== view;
@@ -11,7 +20,7 @@
 
   function fail(id, message) {
     $(id).textContent = message;
-    $(id).hidden = false;
+    $(id).hidden = !message;
   }
 
   function humanSize(n) {
@@ -20,6 +29,15 @@
     for (; n >= 1024 && i < units.length - 1; i++) n /= 1024;
     return (i ? n.toFixed(1) : n) + " " + units[i];
   }
+
+  function el(tag, props, children) {
+    const node = Object.assign(document.createElement(tag), props);
+    for (const child of children || []) node.append(child);
+    return node;
+  }
+
+  // pause lets the page repaint a status line before slow crypto runs
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 
   // parseShare reads "alice/s4kq9z-key", "s4kq9z-key" style codes and
   // share links (".../alice/s4kq9z#key"), or returns null
@@ -42,23 +60,109 @@
     return { user: parts[parts.length - 2], code: code.toLowerCase(), key };
   }
 
-  function offerDownload(button, bytes, name) {
+  // parseJoin reads a browser sign-in link (".../alice#join=j4kq9z-key")
+  // or a join line ("wcp join host/alice/j4kq9z-key"), or returns null
+  function parseJoin(text) {
+    text = text.trim().replace(/^wcp\s+join\s+/, "");
+    let parts;
+    const mark = text.indexOf("#join=");
+    if (mark >= 0) {
+      parts = text.slice(0, mark).replace(/^[a-z]+:\/\//i, "").split("/");
+      parts.push(text.slice(mark + 6));
+    } else {
+      parts = text.replace(/^[a-z]+:\/\//i, "").split("/");
+    }
+    parts = parts.filter(Boolean);
+    if (parts.length < 2) return null;
+    const last = parts[parts.length - 1];
+    const dash = last.indexOf("-");
+    const code = last.slice(0, dash), key = dash > 0 ? last.slice(dash + 1) : "";
+    if (!/^j[0-9a-z]{5}$/.test(code) || !key) return null;
+    return { user: parts[parts.length - 2], code, key };
+  }
+
+  function offerDownload(bytes, name) {
+    const button = el("button", { type: "button", textContent: "Download" });
     button.onclick = () => {
       const url = URL.createObjectURL(new Blob([bytes]));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.click();
+      el("a", { href: url, download: name }).click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    return button;
   }
+
+  // render shows plain in box: a named file (from its "wcp-name:" first
+  // line) as a download, text as text, anything else as a download
+  function render(box, plain, fallbackName) {
+    box.replaceChildren();
+    const newline = plain.indexOf(10);
+    if (newline > 0 && NAME_PREFIX.every((b, i) => plain[i] === b)) {
+      const name = new TextDecoder().decode(plain.subarray(NAME_PREFIX.length, newline));
+      const body = plain.subarray(newline + 1);
+      box.append(el("p", { className: "name", textContent: name }),
+        el("p", { className: "hint", textContent: humanSize(body.length) }),
+        offerDownload(body, name));
+      return;
+    }
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
+      const download = offerDownload(plain, fallbackName + ".txt");
+      download.textContent = "Download as a file";
+      box.append(el("pre", { textContent: text }), download);
+    } catch (err) {
+      box.append(el("p", { className: "name", textContent: fallbackName }),
+        el("p", { className: "hint", textContent: humanSize(plain.length) }),
+        offerDownload(plain, fallbackName));
+    }
+  }
+
+  // unseal decrypts a fetched body with key; a body wcp did not encrypt
+  // (an upload made with -u) comes back as it is
+  function unseal(bytes, key) {
+    const text = new TextDecoder().decode(bytes).trim();
+    if (!text.startsWith("U2FsdGVkX1")) return bytes;
+    return WcpCrypto.decrypt(text, key);
+  }
+
+  async function request(path, options) {
+    options = Object.assign({ headers: {} }, options);
+    options.headers.Accept = "text/plain";
+    if (login) options.headers.Authorization = "Bearer " + login.token;
+    let resp;
+    try {
+      resp = await fetch(path, options);
+    } catch (err) {
+      throw new Error("Could not reach the server: " + err.message);
+    }
+    if (resp.status === 401 && login) {
+      signedOut("This browser's sign-in no longer works.");
+      throw new Error("Signed out");
+    }
+    return resp;
+  }
+
+  async function postJSON(path, body) {
+    return request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function errorText(resp) {
+    return (await resp.text()).replace(/^server: /, "").trim() || resp.statusText;
+  }
+
+
+  // Shares
 
   async function openShare(user, code, key) {
     show("share");
     const status = $("share-status");
     if (!/^s[0-9a-z]{5}$/.test(code)) {
-      fail("share-error", "Only share codes (starting with s) open in the browser. " +
-        "Codes starting with t or p open with wcp itself.");
+      fail("share-error", "Only share codes (starting with s) open here. Codes " +
+        "starting with t or p open on your own page, /" + user + ", once this " +
+        "browser is signed in.");
       return;
     }
     if (!key) {
@@ -68,60 +172,350 @@
     }
 
     status.textContent = "Fetching " + user + "/" + code + "…";
-    let text;
+    let bytes;
     try {
-      const resp = await fetch("/" + encodeURIComponent(user) + "/" + code, {
-        headers: { Accept: "text/plain" },
-      });
-      if (resp.status === 404) {
-        status.textContent = "";
-        fail("share-error", "No such share. It may have expired.");
-        return;
-      }
-      if (!resp.ok) throw new Error(await resp.text());
-      text = await resp.text();
+      const resp = await request("/" + encodeURIComponent(user) + "/" + code);
+      if (resp.status === 404) throw new Error("No such share. It may have expired.");
+      if (!resp.ok) throw new Error(await errorText(resp));
+      bytes = new Uint8Array(await resp.arrayBuffer());
     } catch (err) {
       status.textContent = "";
-      fail("share-error", "Could not reach the server: " + err.message);
+      fail("share-error", err.message);
       return;
     }
 
     status.textContent = "Decrypting…";
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    let plain;
+    await pause();
     try {
-      plain = WcpCrypto.decrypt(text, key);
+      render($("share-result"), unseal(bytes, key), code);
     } catch (err) {
-      status.textContent = "";
       fail("share-error",
         "This key does not open the share. Check you copied all of it.");
-      return;
     }
     status.textContent = "";
+  }
 
-    // Files carry their name on a first "wcp-name:" line
-    const prefix = new TextEncoder().encode("wcp-name:");
-    const newline = plain.indexOf(10);
-    if (newline > 0 && prefix.every((b, i) => plain[i] === b)) {
-      const name = new TextDecoder().decode(plain.subarray(prefix.length, newline));
-      const body = plain.subarray(newline + 1);
-      $("file-name").textContent = name;
-      $("file-size").textContent = humanSize(body.length);
-      offerDownload($("file-download"), body, name);
-      $("share-file").hidden = false;
+
+  // Signing in
+
+  const storageKey = (user) => "wcp:browser:" + user;
+
+  function signedOut(message) {
+    localStorage.removeItem(storageKey(pageUser));
+    login = null;
+    showSignin();
+    fail("signin-error", message);
+  }
+
+  function showSignin() {
+    show("signin");
+    fail("signin-error", "");
+    $("signin-input").focus();
+  }
+
+  // join takes a one-time join code, opens its bundle and asks for a PIN
+  // to keep the login under
+  async function join(code, key) {
+    show("signin");
+    $("signin-status").textContent = "Opening the sign-in link…";
+    let bundle;
+    try {
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/join/" + code);
+      if (resp.status === 404) {
+        throw new Error("This link was already used, replaced by a newer one, or " +
+          "has expired. Run wcp invite --web again.");
+      }
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const text = await resp.text();
+      await pause();
+      bundle = JSON.parse(new TextDecoder().decode(WcpCrypto.decrypt(text, key)));
+    } catch (err) {
+      $("signin-status").textContent = "";
+      fail("signin-error", err.message.startsWith("wrong key") ||
+        err.message.startsWith("not encrypted") ?
+        "This link does not open. Check you copied all of it." : err.message);
+      return;
+    }
+    $("signin-status").textContent = "";
+    if (bundle.user !== pageUser || !bundle.token || !bundle.key) {
+      fail("signin-error", "This sign-in link is not valid.");
+      return;
+    }
+
+    askPin("Choose a PIN for this browser",
+      "You will type it each time you open this page. Five wrong PINs sign " +
+      "this browser out.", "Save", async (pin) => {
+        login = { token: bundle.token, key: bundle.key };
+        const resp = await postJSON(
+          "/" + encodeURIComponent(pageUser) + "/browser", { pin });
+        if (!resp.ok) {
+          login = null;
+          throw new Error(await errorText(resp));
+        }
+        const reply = await resp.json();
+        const sealed = WcpCrypto.encrypt(encoder.encode(JSON.stringify(login)),
+          reply.secret + ":" + pin);
+        localStorage.setItem(storageKey(pageUser),
+          JSON.stringify({ browser: reply.browser, sealed }));
+        login.browser = reply.browser;
+        openHome();
+      });
+  }
+
+  // unlock asks for the PIN and opens the login this browser keeps
+  function unlock(saved) {
+    askPin("Enter your PIN", "", "Unlock", async (pin) => {
+      const resp = await postJSON("/" + encodeURIComponent(pageUser) +
+        "/browser/unlock", { browser: saved.browser, pin });
+      if (resp.status === 403) {
+        const { left } = await resp.json();
+        throw new Error("Wrong PIN. " + left + (left === 1 ? " try" : " tries") +
+          " left before this browser is signed out.");
+      }
+      if (resp.status === 404) {
+        signedOut("This browser was signed out. Sign it in again with " +
+          "wcp invite --web.");
+        return;
+      }
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const { secret } = await resp.json();
+      const plain = WcpCrypto.decrypt(saved.sealed, secret + ":" + pin);
+      login = JSON.parse(new TextDecoder().decode(plain));
+      login.browser = saved.browser;
+      openHome();
+    });
+    $("pin-other").hidden = false;
+  }
+
+  function askPin(title, hint, button, onPin) {
+    show("pin");
+    $("pin-title").textContent = title;
+    $("pin-hint").textContent = hint;
+    $("pin-button").textContent = button;
+    $("pin-other").hidden = true;
+    $("pin-input").value = "";
+    $("pin-input").focus();
+    $("pin-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const pin = $("pin-input").value;
+      if (pin.length < 4) {
+        fail("pin-error", "A PIN is at least 4 characters.");
+        return;
+      }
+      fail("pin-error", "");
+      $("pin-status").textContent = "Checking…";
+      await pause();
+      try {
+        await onPin(pin);
+      } catch (err) {
+        $("pin-input").value = "";
+        fail("pin-error", err.message);
+      }
+      $("pin-status").textContent = "";
+    };
+  }
+
+
+  // The user's page
+
+  function openHome() {
+    show("home");
+    $("viewer").hidden = true;
+    refresh();
+  }
+
+  async function refresh() {
+    fail("list-error", "");
+    const base = "/" + encodeURIComponent(pageUser);
+    try {
+      const [temp, perm] = await Promise.all(["temp", "perm"].map(async (kind) => {
+        const resp = await request(base + "/check?mode=all&kind=" + kind);
+        if (!resp.ok) throw new Error(await errorText(resp));
+        return resp.json();
+      }));
+      fill($("list-temp"), temp);
+      fill($("list-perm"), perm);
+      fill($("list-buffer"),
+        [{ code: "buffer", filename: "your last push", uploaded_at: "" }]);
+    } catch (err) {
+      fail("list-error", err.message);
+    }
+  }
+
+  function fill(body, rows) {
+    body.replaceChildren();
+    if (!rows.length) {
+      const empty = el("td", { className: "when", textContent: "Nothing here." });
+      body.append(el("tr", {}, [empty]));
+      return;
+    }
+    for (const row of rows) {
+      const when = row.uploaded_at ? new Date(row.uploaded_at).toLocaleString() : "";
+      const openButton = el("button", { type: "button", className: "small",
+        textContent: "Open" });
+      openButton.onclick = () =>
+        openEntry(row.code, row.code === "buffer" ? "" : row.filename);
+      body.append(el("tr", {}, [
+        el("td", { className: "code", textContent: row.code }),
+        el("td", { className: "file", textContent: row.filename }),
+        el("td", { className: "when", textContent: when }),
+        el("td", {}, [openButton]),
+      ]));
+    }
+  }
+
+  async function openEntry(code, filename) {
+    const viewer = $("viewer");
+    viewer.hidden = false;
+    $("viewer-title").textContent = code + (filename ? " · " + filename : "");
+    $("viewer-result").replaceChildren();
+    fail("viewer-error", "");
+    $("viewer-status").textContent = "Fetching…";
+    viewer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    try {
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code);
+      if (resp.status === 404) {
+        throw new Error(code === "buffer" ? "Your buffer is empty." :
+          "This entry is gone. It may have expired.");
+      }
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      $("viewer-status").textContent = "Decrypting…";
+      await pause();
+      let plain;
+      try {
+        plain = unseal(bytes, login.key);
+      } catch (err) {
+        throw new Error("Your key does not open this entry. It may have been " +
+          "uploaded with a different key.");
+      }
+      render($("viewer-result"), plain, (filename || code).replace(/\.txt$/, ""));
+    } catch (err) {
+      fail("viewer-error", err.message);
+    }
+    $("viewer-status").textContent = "";
+  }
+
+  async function upload(event) {
+    event.preventDefault();
+    fail("upload-error", "");
+    const status = $("upload-status");
+    const file = $("upload-file").files[0];
+    const text = $("upload-text").value;
+    const mode = $("upload-mode").value;
+    if (!file && !text) {
+      fail("upload-error", "Type some text or pick a file first.");
+      return;
+    }
+
+    let plain, filename;
+    if (file) {
+      if (file.size > MAX_UPLOAD) {
+        fail("upload-error", "That file is over " + humanSize(MAX_UPLOAD) +
+          ", the most this page encrypts. Use wcp itself for larger files.");
+        return;
+      }
+      status.textContent = "Reading " + file.name + "…";
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const head = encoder.encode("wcp-name:" + file.name + "\n");
+      plain = new Uint8Array(head.length + bytes.length);
+      plain.set(head);
+      plain.set(bytes, head.length);
+      filename = file.name;
+    } else {
+      plain = encoder.encode(text);
+      filename = "paste.txt";
+    }
+
+    status.textContent = "Encrypting…";
+    await pause();
+    const form = new FormData();
+    form.append("user", pageUser);
+    form.append("mode", mode);
+    form.append("filename", filename);
+    form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
+
+    status.textContent = "Uploading…";
+    try {
+      const resp = await request("/upload", { method: "POST", body: form });
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const code = (await resp.text()).trim();
+      status.textContent = code === "buffer" ? "Saved to your buffer." :
+        "Saved as " + pageUser + "/" + code + ".";
+    } catch (err) {
+      status.textContent = "";
+      fail("upload-error", err.message);
+      return;
+    }
+    $("upload-form").reset();
+    refresh();
+  }
+
+  async function forget() {
+    if (!confirm("Sign this browser out? You will need a new wcp invite --web " +
+      "link to sign it in again.")) {
       return;
     }
     try {
-      const strict = new TextDecoder("utf-8", { fatal: true });
-      $("text-body").textContent = strict.decode(plain);
-      offerDownload($("text-download"), plain, code + ".txt");
-      $("share-text").hidden = false;
+      await postJSON("/" + encodeURIComponent(pageUser) + "/browser/forget",
+        { browser: login.browser });
     } catch (err) {
-      $("file-name").textContent = code;
-      $("file-size").textContent = humanSize(plain.length);
-      offerDownload($("file-download"), plain, code);
-      $("share-file").hidden = false;
+      // Signing out locally still matters when the server is unreachable
     }
+    signedOut("");
+  }
+
+
+  // Start
+
+  function openUserPage(user) {
+    pageUser = user;
+    for (const who of document.querySelectorAll(".who")) who.textContent = user;
+    document.title = user + " · wcp";
+
+    $("signin-form").onsubmit = (event) => {
+      event.preventDefault();
+      const link = parseJoin($("signin-input").value);
+      if (!link) {
+        fail("signin-error", "That does not look like a sign-in link or join line.");
+        return;
+      }
+      if (link.user !== pageUser) {
+        location.href = "/" + link.user + "#join=" + link.code + "-" + link.key;
+        return;
+      }
+      fail("signin-error", "");
+      join(link.code, link.key);
+    };
+    $("pin-other").onclick = () => {
+      if (confirm("Sign this browser out?")) signedOut("");
+    };
+    $("upload-form").onsubmit = upload;
+    $("viewer-close").onclick = () => { $("viewer").hidden = true; };
+    $("lock").onclick = () => location.reload();
+    $("forget").onclick = forget;
+
+    const hash = decodeURIComponent(location.hash.slice(1));
+    if (hash.startsWith("join=")) {
+      // Drop the one-time code from the address bar and history
+      history.replaceState(null, "", location.pathname);
+      const link = parseJoin(user + "#" + hash);
+      if (link) {
+        join(link.code, link.key);
+        return;
+      }
+    }
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(storageKey(user)));
+    } catch (err) {
+      // A damaged entry is treated as no sign-in
+    }
+    if (saved && saved.browser && saved.sealed) {
+      unlock(saved);
+      return;
+    }
+    showSignin();
   }
 
   function init() {
@@ -129,6 +523,10 @@
     if (parts.length === 2) {
       openShare(decodeURIComponent(parts[0]), parts[1].toLowerCase(),
         decodeURIComponent(location.hash.slice(1)));
+      return;
+    }
+    if (parts.length === 1) {
+      openUserPage(decodeURIComponent(parts[0]));
       return;
     }
     show("landing");

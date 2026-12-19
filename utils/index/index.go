@@ -46,7 +46,7 @@ func NewStore(dir string) (*Store, error) {
 }
 
 // CreateUser creates user's data directory, a no-op if it already
-// exists — this is the one piece of per-user setup `swcp add-user`
+// exists — this is the one piece of per-user setup `wcp add`
 // needs, so both its Docker and bare-metal paths share one
 // implementation.
 func (s *Store) CreateUser(user string) error {
@@ -54,6 +54,22 @@ func (s *Store) CreateUser(user string) error {
 		return fmt.Errorf("index: creating user %q: %w", user, err)
 	}
 	return nil
+}
+
+// Users returns every user with a data directory, sorted by name.
+func (s *Store) Users() ([]string, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, fmt.Errorf("index: listing users: %w", err)
+	}
+	var users []string
+	for _, e := range entries {
+		if e.IsDir() {
+			users = append(users, e.Name())
+		}
+	}
+	sort.Strings(users)
+	return users, nil
 }
 
 // HasUser reports whether user has a data directory.

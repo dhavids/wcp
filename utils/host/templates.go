@@ -74,31 +74,3 @@ volumes:
   wcp-data:
 `, container, source, container, publish, port)
 }
-
-// renderSwcpBareMetal builds the swcp dispatcher for bare metal
-// mode — the binary is already on the host, so it's called directly.
-func renderSwcpBareMetal(execPath, dataDir string) string {
-	return fmt.Sprintf(`#!/bin/bash
-# swcp: admin dispatcher for a bare-metal wcp-host install -- calls
-# the server binary directly, then hands any files it created back
-# to the service's own user.
-set -euo pipefail
-cmd="${1:?usage: swcp --add-user|--new-token|--set-quota|--set-retention ...}"
-shift
-%q "$cmd" -data-dir %q "$@"
-chown -R --reference=%q/ %q/
-`, execPath, dataDir, dataDir, dataDir)
-}
-
-// renderSwcpDocker builds the swcp dispatcher for Docker mode —
-// forwards into the running container.
-func renderSwcpDocker(container string) string {
-	return fmt.Sprintf(`#!/bin/bash
-# swcp: admin dispatcher for a Docker wcp-host install -- forwards
-# into the running container.
-set -euo pipefail
-cmd="${1:?usage: swcp --add-user|--new-token|--set-quota|--set-retention ...}"
-shift
-exec docker exec %q /wcp-server "$cmd" -data-dir /data "$@"
-`, container)
-}

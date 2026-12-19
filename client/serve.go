@@ -1,11 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
+	"syscall"
 
 	"wcp/utils/host"
 )
@@ -18,10 +23,17 @@ const defaultServePort = 8081
 // --install also starts it now and at every login, --uninstall stops
 // that.
 func runServe(args []string) int {
-	port := defaultServePort
+	port, listenHost := defaultServePort, ""
 	install, uninstall, background := false, false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--host":
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				printError("--host needs an address to listen on, e.g. 192.168.1.5")
+				return 2
+			}
+			i++
+			listenHost = args[i]
 		case "--port":
 			if i+1 >= len(args) {
 				printError("--port needs a value")
@@ -53,50 +65,86 @@ func runServe(args []string) int {
 	}
 	switch {
 	case install:
-		return installServe(dataDir, port)
+		return installServe(dataDir, listenHost, port)
 	case uninstall:
 		return uninstallServe(dataDir)
 	}
 
-	if background {
-		if err := detachConsole(dataDir); err != nil {
-			printError(err.Error())
-			return 1
+	// wcp stop and Ctrl+C end the server with a clean exit, so autostart
+	// does not restart it
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-stop
+		os.Exit(0)
+	}()
+
+	where := fmt.Sprintf("wcp serve on port %d", port)
+	if listenHost != "" {
+		where = "wcp serve on " + net.JoinHostPort(listenHost, strconv.Itoa(port))
+		warnPlainHost(listenHost)
+	}
+	err = host.LockDataDir(dataDir, where)
+	if err == nil && background {
+		err = detachConsole(dataDir)
+	}
+	if err == nil {
+		if listenHost == "" && host.TailnetIP() == "" {
+			printInfo("waiting for Tailscale to come up")
 		}
+		err = host.Serve(dataDir, listenHost, port)
 	}
-	if host.TailnetIP() == "" {
-		printInfo("waiting for Tailscale to come up")
+	if err == nil {
+		return 0
 	}
-	if err := host.ServeTailnet(dataDir, port); err != nil {
-		printError(err.Error())
-		return 1
+	printError(err.Error())
+	taken := errors.Is(err, host.ErrServerRunning) || errors.Is(err, host.ErrPortInUse)
+	if errors.Is(err, host.ErrServerRunning) {
+		printInfo("if it is the one started at login, wcp serve --uninstall stops it")
 	}
-	return 0
+	// A clean exit stops autostart from restarting it; wcp serve tries again
+	if taken && background {
+		return 0
+	}
+	return 1
 }
 
 // Helpers
 
 // installServe sets the server to start at every login and starts it now.
-func installServe(dataDir string, port int) int {
+func installServe(dataDir, listenHost string, port int) int {
 	exe, err := resolvedExecutable()
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
 	args := []string{"serve", "--background"}
+	if listenHost != "" {
+		args = append(args, "--host", listenHost)
+	}
 	if port != defaultServePort {
 		args = append(args, "--port", strconv.Itoa(port))
 	}
+	inUse, other := host.DataDirInUse(dataDir)
 	if err := installServeAutostart(exe, args, dataDir); err != nil {
 		printError("could not set up autostart: " + err.Error())
 		return 1
 	}
 
-	printInfo("wcp serve now starts at every login, and is running")
-	printInfo("data: " + dataDir)
-	if ip := host.TailnetIP(); ip != "" {
-		printInfo(fmt.Sprintf("reachable on the tailnet at http://%s:%d", ip, port))
+	if inUse {
+		printInfo("wcp serve now starts at every login; not started now, since " +
+			"another server already runs on this data (" + other + ")")
 	} else {
+		printInfo("wcp serve now starts at every login, and is running")
+	}
+	printInfo("data: " + dataDir)
+	switch ip := host.TailnetIP(); {
+	case listenHost != "":
+		printInfo("listening at http://" + net.JoinHostPort(listenHost, strconv.Itoa(port)))
+		warnPlainHost(listenHost)
+	case ip != "":
+		printInfo(fmt.Sprintf("reachable on the tailnet at http://%s:%d", ip, port))
+	default:
 		printWarn("Tailscale is not up yet — the server waits for it")
 	}
 	if note := serveAutostartNote(); note != "" {
@@ -115,6 +163,18 @@ func uninstallServe(dataDir string) int {
 	printInfo("wcp serve stopped and no longer starts at login")
 	printInfo("data kept in " + dataDir)
 	return 0
+}
+
+// warnPlainHost warns when the server listens outside the tailnet,
+// where its plain http is not encrypted in transit.
+func warnPlainHost(listenHost string) {
+	if listenHost == host.TailnetIP() || listenHost == "127.0.0.1" ||
+		listenHost == "localhost" {
+		return
+	}
+	printWarn("serving plain http on " + listenHost + " — anything that can " +
+		"reach it can try it, and tokens and filenames cross the network " +
+		"unencrypted (file contents stay encrypted)")
 }
 
 // hostDataDir returns where `wcp serve` keeps uploads and indexes: a

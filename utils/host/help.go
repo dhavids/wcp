@@ -30,6 +30,10 @@ var subcommands = []subcommand{
 		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
 	},
 	{
+		"--list-users", "list users with their storage use and cap",
+		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
+	},
+	{
 		"--set-retention <duration>", "set the server-wide temp-index retention window",
 		func() *flag.FlagSet { fs, _ := setRetentionFlagSet(); return fs },
 	},

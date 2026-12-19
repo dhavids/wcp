@@ -30,7 +30,7 @@ Two scripts, same split as `guac`/`derp`'s own `setup-ssh.sh` +
 sudo admin user, and optionally hardens SSH; `setup.sh` (run next, as
 that user) installs whatever the style from step 1 needs (Docker,
 Tailscale) via `utils/conf/*.conf`, then calls the `server` binary's
-own `--setup`, which only *generates* files (unit/compose/`swcp`) and
+own `--setup`, which only *generates* files (unit/compose) and
 never touches anything privileged on its own.
 
 ```
@@ -61,47 +61,49 @@ directly still works exactly as before for anyone who'd rather skip
 the dependency step and do it by hand — see `server --help`'s
 `--setup` section below for every flag that reaches it either way.
 
-- **Bare metal** writes a systemd unit (pointing at the already-
-  installed binary) and a `swcp` that calls the binary directly.
-  Next steps it prints:
+- **Bare metal** writes a systemd unit pointing at the already-
+  installed binary. Next steps it prints:
   ```
   sudo cp ./wcp-server.service /etc/systemd/system/
   sudo systemctl daemon-reload
   sudo systemctl enable --now wcp-server
-  sudo cp ./swcp /usr/local/bin/swcp
   ```
-- **Docker** writes a `Dockerfile`, `docker-compose.yml` (a named
-  volume for `/data`, not a bind mount), and a `swcp` that dispatches
-  via `docker exec`. Next steps it prints:
+- **Docker** writes a `Dockerfile` (source builds only) and
+  `docker-compose.yml` (a named volume for `/data`, not a bind
+  mount). Next steps it prints:
   ```
   docker compose up -d --build
-  sudo cp ./swcp /usr/local/bin/swcp
   ```
 
-To reverse this (stop the service, remove `swcp`), `sudo bash
+To reverse this (stop the service, remove a leftover `swcp` from older
+installs), `sudo bash
 teardown.sh --mode bare|docker`. `--purge-data` additionally deletes
 every user's data (irreversible); `--remove-user --user <name>`
 additionally deletes the admin account `setup-ssh.sh` created.
 
 ## 3. Provision users and server-wide config
 
-Once the server's running, use `swcp` (wherever it got copied to) for
-anything administrative — it forwards straight into the binary's own
-subcommands, whether that means a direct call (bare metal) or a
-`docker exec` (Docker):
+Once the server's running, install the `wcp` client on the same
+machine and use `wcp add` / `wcp admin`. They find the install by
+themselves — a running Docker container named `wcp`, then
+`/var/lib/wcp` (a bare install, which needs sudo), then the
+`wcp serve` data folder — or take `--docker <name>` / `--data-dir
+<dir>`. `--host` gives the address devices use, which goes into the
+join line:
 
 ```
-swcp --add-user <name>      # prints the user's access token
-swcp --new-token <name>     # replaces a lost or leaked token
-swcp --set-retention 24h
+sudo "$(command -v wcp)" add <name> --host <url>   # prints a join line
+sudo "$(command -v wcp)" admin users
+sudo "$(command -v wcp)" admin reset <name>        # lost device: new token + join line
+sudo "$(command -v wcp)" admin quota <name> 2gb
+sudo "$(command -v wcp)" admin retention 24h
 ```
 
-Every request except fetching a `W` share code needs the user's
-token. Hand it to the user once; on each of their machines:
-
-```
-wcp set host <url> && wcp set user <name> && wcp set token <token>
-```
+(Docker installs don't need sudo if your user can run `docker`.)
+On each of the user's machines: `wcp join <line>`; from a signed-in
+device, `wcp invite` prints a line for the next one, `wcp invite
+--web` a link for a browser. Older installs may still have the
+`swcp` script `--setup` used to write; it keeps working.
 
 ## 4. VPS wiring (public exposure, domain style only)
 
@@ -207,13 +209,13 @@ On the console, before anything else:
 
 ```
 git clone <repo> && cd wcp
-sudo bash setup-ssh.sh --user swcp -k ~/.ssh/id_ed25519.pub
+sudo bash setup-ssh.sh --user wcp -k ~/.ssh/id_ed25519.pub
 ```
 
 Then from your own machine, exit the console and:
 
 ```
-ssh swcp@<vm1-lan-ip>     # the VM's regular/bridged IP, not Tailscale yet
+ssh wcp@<vm1-lan-ip>      # the VM's regular/bridged IP, not Tailscale yet
 ```
 
 Everything else happens inside that SSH session:
@@ -228,13 +230,10 @@ sudo bash setup.sh --mode bare --network tailscale
 sudo cp ./wcp-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now wcp-server
-sudo cp ./swcp /usr/local/bin/swcp
-swcp --add-user alice                        # note the token it prints
 
 curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash
-wcp set host http://<vm1-ts-ip>:8081
-wcp set user alice
-wcp set token <token>
+sudo "$(command -v wcp)" add alice --host http://<vm1-ts-ip>:8081
+wcp join <the line it printed>
 echo hello | wcp -p
 wcp <code>
 ```
@@ -246,9 +245,7 @@ target, platform-appropriate install script:
 irm https://raw.githubusercontent.com/dhavids/wcp/main/install.ps1 | iex    # Windows
 curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash  # Ubuntu 22.04
 
-wcp set host http://<vm1-ts-ip>:8081
-wcp set user alice
-wcp set token <token>
+wcp join <a line from wcp invite on VM 1>
 echo hello | wcp -p
 wcp <code>
 ```
@@ -296,6 +293,11 @@ server --add-user <name>
 
 server --new-token <name>
     replace a user's access token and print the new one
+  -data-dir string
+    	data directory (indexes + blobs) (default "/var/lib/wcp")
+
+server --list-users
+    list users with their storage use and cap
   -data-dir string
     	data directory (indexes + blobs) (default "/var/lib/wcp")
 
