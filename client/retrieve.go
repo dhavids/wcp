@@ -95,6 +95,13 @@ func explicitRetrieve(
 func retrieveURLTarget(
 	f *Flags, target, retrievalKey, outFile string, sink outputSink,
 ) int {
+	// A share link carries its key after "#"
+	if base, key, ok := strings.Cut(target, "#"); ok {
+		target = base
+		if retrievalKey == "" {
+			retrievalKey = key
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
 

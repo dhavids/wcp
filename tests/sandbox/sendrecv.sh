@@ -77,7 +77,8 @@ issue_token() {
 
 # code_of pulls the first user/code[-key] token out of an upload's output.
 code_of() {
-    grep -oE '[a-z0-9_-]+/[pts][A-Za-z0-9]+(-[A-Za-z0-9]+)?' <<< "$1" | head -1
+    grep -v 'browser link' <<< "$1" |
+        grep -oE '[a-z0-9_-]+/[pts][A-Za-z0-9]+(-[A-Za-z0-9]+)?' | head -1
 }
 
 

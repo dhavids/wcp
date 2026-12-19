@@ -265,7 +265,11 @@ func uploadToWcpHost(
 		return "", 0
 	}
 
-	return emitWcpHostResult(f, host, user, assigned, emitKey), 0
+	out := emitWcpHostResult(f, host, user, assigned, emitKey)
+	if cfg.wcpMode == "web" && emitKey != "" && !f.Link {
+		printInfo("browser link: " + shareLink(host, user, assigned, emitKey))
+	}
+	return out, 0
 }
 
 // emitWcpHostResult builds the printed line for a wcp-host upload.
@@ -276,16 +280,25 @@ func emitWcpHostResult(f *Flags, host, user, assignedCode, key string) string {
 	addressed := user + "/" + assignedCode
 
 	var out string
-	if f.Link {
+	switch {
+	case f.Link && key != "" && strings.HasPrefix(assignedCode, "s"):
+		out = shareLink(host, user, assignedCode, key)
+	case f.Link:
 		out = strings.TrimSuffix(host, "/") + "/" + addressed
-	} else {
+	default:
 		out = addressed
 	}
-	if key != "" {
+	if key != "" && !strings.Contains(out, "#") {
 		out += "-" + key
 	}
 	maybeCopy(f, out)
 	return out
+}
+
+// shareLink is the browser link for a share: the key goes after "#",
+// which browsers never send to the server.
+func shareLink(host, user, code, key string) string {
+	return strings.TrimSuffix(host, "/") + "/" + user + "/" + code + "#" + key
 }
 
 // maybeCopy copies by default on a terminal; --copy forces it even when

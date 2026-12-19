@@ -45,6 +45,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{user}/check", a.handleCheck)
 	mux.HandleFunc("POST /{user}/invite", a.handleInvite)
 	mux.HandleFunc("GET /{user}/join/{code}", a.handleJoin)
+	a.webRoutes(mux)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
 }
 
@@ -228,6 +229,10 @@ func (a *api) handleBuffer(w http.ResponseWriter, r *http.Request) {
 // no slot-math re-derivation for a "T" code. Only "S" (share) codes
 // are public; the rest need the owner's token.
 func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
+	if wantsPage(r) {
+		servePage(w, r)
+		return
+	}
 	user, code := r.PathValue("user"), r.PathValue("code")
 	if !strings.HasPrefix(code, "s") && !a.authorized(w, r, user) {
 		return

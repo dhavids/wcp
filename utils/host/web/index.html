@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wcp</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/crypto.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <h1><a href="/">wcp</a></h1>
+
+  <section id="landing" data-view>
+    <form id="open-form">
+      <label for="share-input">Open a share</label>
+      <p class="hint">Paste a share code like <code>alice/s4kq9z-Xh3kP2</code> or a
+        share link.</p>
+      <div class="row">
+        <input id="share-input" autocomplete="off" spellcheck="false" autofocus>
+        <button type="submit">Open</button>
+      </div>
+      <p id="open-error" class="error" hidden></p>
+    </form>
+  </section>
+
+  <section id="share" data-view hidden>
+    <p id="share-status" class="hint"></p>
+    <div id="share-file" hidden>
+      <p class="name" id="file-name"></p>
+      <p class="hint" id="file-size"></p>
+      <button id="file-download" type="button">Download</button>
+    </div>
+    <div id="share-text" hidden>
+      <pre id="text-body"></pre>
+      <button id="text-download" type="button">Download as a file</button>
+    </div>
+    <p id="share-error" class="error" hidden></p>
+  </section>
+
+  <footer class="hint">Files are decrypted in this browser; the server only stores
+    them encrypted.</footer>
+</main>
+</body>
+</html>
