@@ -44,8 +44,8 @@ One machine runs the server; every device (including that one) runs
 The quickest start, on a machine that's on your tailnet:
 
 ```
-wcp serve --install          # start the server now, and again every time you log in
-wcp add alice --login        # create user alice, sign this machine in as her, print a join line
+wcp serve --install          # start the server now, and whenever this machine starts
+wcp add alice --login        # create user alice, sign this machine in as alice, print a join line
 ```
 
 Then on alice's other device, run the line `wcp add` printed:
@@ -66,39 +66,43 @@ signs it in; without it, it isn't signed in as anyone).
 
 | You want to | Run | On |
 |---|---|---|
-| give someone an account, e.g. james | `wcp add james`, then send him the line | the server |
-| add another device of james's | `wcp invite` (no name: it's for whoever that device is signed in as) | any device already signed in as james |
-| let james back in after losing a device, or all of them | `wcp admin reset james`, then send him the line | the server |
+| give someone an account, e.g. jones | `wcp add jones`, then send them the line | the server |
+| add another device of jones's | `wcp invite` (no name: it's for whoever that device is signed in as) | any device already signed in as jones |
+| let jones back in after losing a device, or all of them | `wcp admin reset jones`, then send them the line | the server |
 
 `wcp invite --web` does the same as `wcp invite` for a browser.
 `wcp admin reset` is the only way to make a new line from the server:
-it issues james a new token, so all his devices and browsers are signed
+it issues jones a new token, so all their devices and browsers are signed
 out until they join again. The line has no encryption key (the server
 never holds it, unless the server machine is itself signed in as
-james), so a device that rejoins keeps the key it already has.
+jones), so a device that rejoins keeps the key it already has.
 A brand-new device needs the key copied over: `wcp get key` on one of
-james's devices, `wcp set key <key>` on the new one. If every device is
-gone, so is the key, and his earlier files can't be opened.
+jones's devices, `wcp set key <key>` on the new one. If every device is
+gone, so is the key, and their earlier files can't be opened.
 
 ### Running the server
 
 `wcp serve` options:
 
 - no options: run in this terminal (Ctrl+C stops it)
-- `--install`: start it now in the background, and again every time you
-  log in (systemd on Linux, launchd on macOS, the Run key on Windows);
-  `--uninstall` stops it and removes that
+- `--install`: start it now in the background, and again whenever the
+  machine starts, before anyone logs in. It runs as you, and keeps its
+  data in your own folder. `--uninstall` stops it and removes that.
 - `--port N`: listen on another port (default 8081)
 - `--host <ip>`: listen on this address instead of the Tailscale IP,
   e.g. a LAN address. Outside the tailnet the traffic is plain http, so
   wcp warns you; file contents stay encrypted either way
 
-**Login is not boot.** `--install` starts the server when you log in,
-not when the machine starts. On a machine nobody logs in to, such as a
-headless box or a VPS you reach over SSH, it won't run after a reboot
-until someone does. On Linux, `wcp serve --install` prints the one
-command that makes it start at boot instead
-(`sudo loginctl enable-linger <you>`).
+Starting with the machine needs admin rights once, when you install:
+
+- **Windows:** run `wcp serve --install` (and `--uninstall`) in an
+  administrator shell. It adds a start-up task; no password is stored.
+- **macOS:** `sudo "$(command -v wcp)" serve --install` (likewise for
+  `--uninstall`). It adds a launchd daemon that runs as you.
+- **Linux:** run `wcp serve --install` as yourself. If your system
+  needs an admin to let your services start at boot, it prints the one
+  command to run (`sudo loginctl enable-linger <you>`); until then the
+  server starts when you log in.
 
 Only one server can use a data folder at a time: a second one exits
 straight away and names the first.
@@ -152,10 +156,10 @@ wcp stop client     # stop the hotkey daemon
 wcp stop            # both
 ```
 
-Neither is removed from autostart: the server starts again at the next
-login or with `wcp serve`, the hotkey daemon at the next login or when a
-hotkey is turned on. `wcp serve --uninstall` removes the server's
-autostart.
+Neither is uninstalled: the server starts again when the machine
+restarts or with `wcp serve`, the hotkey daemon at your next login or
+when a hotkey is turned on. `wcp serve --uninstall` stops the server
+starting with the machine.
 
 If a device can't get through, wcp says whether no server is running at
 that address or the machine can't be reached at all.

@@ -55,8 +55,8 @@ func stopServer() int {
 		return 1
 	}
 	os.Remove(filepath.Join(dataDir, "serve.pid"))
-	printInfo("stopped the wcp server (" + info + ") — it starts again at your " +
-		"next login if installed, or with wcp serve")
+	printInfo("stopped the wcp server (" + info + ") — it starts again when the " +
+		"machine restarts if installed, or with wcp serve")
 	return 0
 }
 

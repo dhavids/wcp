@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -23,10 +24,17 @@ const defaultServePort = 8081
 // --install also starts it now and at every login, --uninstall stops
 // that.
 func runServe(args []string) int {
-	port, listenHost := defaultServePort, ""
+	port, listenHost, dataDir := defaultServePort, "", ""
 	install, uninstall, background := false, false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--data-dir":
+			if i+1 >= len(args) {
+				printError("--data-dir needs a folder")
+				return 2
+			}
+			i++
+			dataDir = args[i]
 		case "--host":
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
 				printError("--host needs an address to listen on, e.g. 192.168.1.5")
@@ -58,10 +66,12 @@ func runServe(args []string) int {
 		}
 	}
 
-	dataDir, err := hostDataDir()
-	if err != nil {
-		printError(err.Error())
-		return 1
+	var err error
+	if dataDir == "" {
+		if dataDir, err = hostDataDir(); err != nil {
+			printError(err.Error())
+			return 1
+		}
 	}
 	switch {
 	case install:
@@ -111,7 +121,8 @@ func runServe(args []string) int {
 
 // Helpers
 
-// installServe sets the server to start at every login and starts it now.
+// installServe sets the server to start when this machine starts, and
+// starts it now.
 func installServe(dataDir, listenHost string, port int) int {
 	exe, err := resolvedExecutable()
 	if err != nil {
@@ -125,6 +136,8 @@ func installServe(dataDir, listenHost string, port int) int {
 	if port != defaultServePort {
 		args = append(args, "--port", strconv.Itoa(port))
 	}
+	// At boot the home folder can resolve elsewhere, so name the data
+	args = append(args, "--data-dir", dataDir)
 	inUse, other := host.DataDirInUse(dataDir)
 	if err := installServeAutostart(exe, args, dataDir); err != nil {
 		printError("could not set up autostart: " + err.Error())
@@ -132,10 +145,10 @@ func installServe(dataDir, listenHost string, port int) int {
 	}
 
 	if inUse {
-		printInfo("wcp serve now starts at every login; not started now, since " +
-			"another server already runs on this data (" + other + ")")
+		printInfo("wcp serve now starts when this machine starts; not started " +
+			"now, since another server already runs on this data (" + other + ")")
 	} else {
-		printInfo("wcp serve now starts at every login, and is running")
+		printInfo("wcp serve now starts when this machine starts, and is running")
 	}
 	printInfo("data: " + dataDir)
 	switch ip := host.TailnetIP(); {
@@ -160,7 +173,7 @@ func uninstallServe(dataDir string) int {
 		printError("could not remove autostart: " + err.Error())
 		return 1
 	}
-	printInfo("wcp serve stopped and no longer starts at login")
+	printInfo("wcp serve stopped and no longer starts by itself")
 	printInfo("data kept in " + dataDir)
 	return 0
 }
@@ -186,7 +199,7 @@ func hostDataDir() (string, error) {
 			return filepath.Join(dir, "wcp", "host"), nil
 		}
 	case "darwin":
-		home, err := os.UserHomeDir()
+		home, err := realHome()
 		if err != nil {
 			return "", err
 		}
@@ -200,4 +213,15 @@ func hostDataDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".local", "share", "wcp", "host"), nil
+}
+
+// realHome is the home folder of the person running wcp, also under sudo,
+// where the process's own home is root's.
+func realHome() (string, error) {
+	if name := os.Getenv("SUDO_USER"); name != "" && os.Geteuid() == 0 {
+		if u, err := user.Lookup(name); err == nil {
+			return u.HomeDir, nil
+		}
+	}
+	return os.UserHomeDir()
 }

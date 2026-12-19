@@ -20,7 +20,8 @@ Usage:
   wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
   wcp serve [--install|--uninstall] [--host <ip>] [--port N]
                                  host a server on this machine's tailnet IP,
-                                 or on --host
+                                 or on --host; --install starts it with the
+                                 machine (admin shell on Windows, sudo on macOS)
   wcp add <user> [--login]       on the server: create a user, print a join line
   wcp admin users|reset|quota|retention   on the server: manage users
   wcp join <line>                sign this device in with a join line

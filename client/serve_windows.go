@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -16,47 +17,70 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const serveRunName = "wcp-serve"
+const (
+	serveRunName  = "wcp-serve"
+	serveTaskName = "wcp serve"
+)
 
 var procFreeConsole = syscall.NewLazyDLL("kernel32.dll").NewProc("FreeConsole")
 
-// installServeAutostart adds `wcp serve` to the user's Run key, so it
-// starts at every login, and starts it now without a window.
+// installServeAutostart registers a scheduled task that starts `wcp
+// serve` when Windows starts, as this user without storing a password,
+// and starts it now through that task. It needs an administrator shell.
 func installServeAutostart(execPath string, args []string, dataDir string) error {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return errors.New("this needs an administrator shell, since the server " +
+			"starts with Windows — open one and run it again")
+	}
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = syscall.EscapeArg(a)
+	}
+	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
+		return fmt.Errorf("finding this user: %w", err)
+	}
+	account, domain, _, err := tokenUser.User.Sid.LookupAccount("")
+	if err != nil {
+		return fmt.Errorf("finding this user: %w", err)
+	}
+	user := domain + `\` + account
+	// No time limit (the default stops tasks after 3 days), and run on
+	// battery too
+	script := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+$a = New-ScheduledTaskAction -Execute %s -Argument %s
+$t = New-ScheduledTaskTrigger -AtStartup
+$p = New-ScheduledTaskPrincipal -UserId %s -LogonType S4U -RunLevel Limited
+$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `+
+		`-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask -TaskName %s -Action $a -Trigger $t -Principal $p `+
+		`-Settings $s -Force | Out-Null`,
+		psQuote(execPath), psQuote(strings.Join(quoted, " ")), psQuote(user),
+		psQuote(serveTaskName))
+	if err := powershell(script); err != nil {
+		return fmt.Errorf("registering the start-up task: %w", err)
+	}
+	// Installs from before used a login entry instead
+	if err := removeServeRunValue(); err != nil {
 		return err
 	}
-	defer k.Close()
-	line := fmt.Sprintf(`"%s" %s`, execPath, strings.Join(args, " "))
-	if err := k.SetStringValue(serveRunName, line); err != nil {
-		return err
-	}
-
 	stopServe(dataDir)
-	cmd := exec.Command(execPath, args...)
-	// Leave the caller's job (an SSH session's, say) so closing it
-	// doesn't stop the server; retry without that if the job forbids it
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_BREAKAWAY_FROM_JOB,
-	}
-	if err := cmd.Start(); err != nil {
-		cmd = exec.Command(execPath, args...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
-		return cmd.Start()
-	}
-	return nil
+	return powershell("Start-ScheduledTask -TaskName " + psQuote(serveTaskName))
 }
 
-// removeServeAutostart deletes the Run key entry and stops the server.
+// removeServeAutostart deletes the start-up task, and the login entry
+// older installs used, and stops the server.
 func removeServeAutostart(dataDir string) error {
-	k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
-	if err != nil {
+	if err := removeServeRunValue(); err != nil {
 		return err
 	}
-	defer k.Close()
-	if err := k.DeleteValue(serveRunName); err != nil && err != registry.ErrNotExist {
-		return err
+	script := fmt.Sprintf(`$t = Get-ScheduledTask -TaskName %s -ErrorAction SilentlyContinue
+if ($t) { Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Stop }
+exit 0`,
+		psQuote(serveTaskName), psQuote(serveTaskName))
+	if err := powershell(script); err != nil {
+		return fmt.Errorf("removing the start-up task needs an administrator "+
+			"shell: %w", err)
 	}
 	stopServe(dataDir)
 	return nil
@@ -65,6 +89,33 @@ func removeServeAutostart(dataDir string) error {
 // serveAutostartNote has nothing to add on Windows.
 func serveAutostartNote() string {
 	return ""
+}
+
+func removeServeRunValue() error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if err := k.DeleteValue(serveRunName); err != nil && err != registry.ErrNotExist {
+		return err
+	}
+	return nil
+}
+
+// powershell runs script, returning its output as the error on failure.
+func powershell(script string) error {
+	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive",
+		"-Command", script).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// psQuote quotes s as a PowerShell single-quoted string.
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // detachConsole drops the console a login-started process gets, logs to

@@ -14,8 +14,10 @@ import (
 const serveUnitName = "wcp-serve.service"
 
 // installServeAutostart writes and starts a systemd user unit for
-// `wcp serve`; systemd restarts it if it stops.
+// `wcp serve`, restarted if it fails, and turns on lingering where this
+// user may, so the unit starts at boot rather than at login.
 func installServeAutostart(execPath string, args []string, _ string) error {
+	exec.Command("loginctl", "enable-linger").Run()
 	dir, err := systemdUserDir()
 	if err != nil {
 		return err
@@ -76,14 +78,14 @@ func systemctlUser(args ...string) error {
 	return nil
 }
 
-// serveAutostartNote explains how to start the server at boot rather
-// than at login, when lingering is off for this user.
+// serveAutostartNote gives the admin step that lets the server start at
+// boot, when lingering is still off for this user.
 func serveAutostartNote() string {
 	user := os.Getenv("USER")
 	out, err := exec.Command("loginctl", "show-user", user, "--property=Linger").Output()
 	if err != nil || strings.TrimSpace(string(out)) != "Linger=no" {
 		return ""
 	}
-	return "it runs while you are logged in; to start it at boot instead, run: " +
-		"sudo loginctl enable-linger " + user
+	return "until you run this once, it starts when you log in rather than " +
+		"at boot: sudo loginctl enable-linger " + user
 }
