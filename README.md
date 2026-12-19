@@ -78,6 +78,7 @@ Options:
       --update           self-update to the latest release; from a repo
                          clone (./wcp --update), copies this build instead
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
+      --version          print this build's version
   -v, --paste            upload the clipboard contents (takes no arguments)
   -z, --no-stored-key    ignore the stored key for this run
   -d, --download-dir <dir>  save a retrieved file here instead of the

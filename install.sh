@@ -64,10 +64,13 @@ step_resolve_tag() {
         tag="$version"
         return
     fi
-    tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-        | grep -m1 '"tag_name"' | cut -d'"' -f4)"
-    if [[ -z "$tag" ]]; then
-        print_error "could not resolve the latest release tag"
+    # /releases/latest redirects to /releases/tag/<tag>, no API call needed
+    local target
+    target="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
+        "https://github.com/$REPO/releases/latest")"
+    tag="${target##*/releases/tag/}"
+    if [[ "$tag" == "$target" ]] || [[ -z "$tag" ]]; then
+        print_error "no published release found for $REPO"
         exit 1
     fi
 }

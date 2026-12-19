@@ -1,12 +1,14 @@
 #!/bin/bash
 # Run second (after setup-ssh.sh), as the admin user it created: installs
 # whatever the chosen deployment style needs (Docker, Tailscale), then
-# runs the server binary's own --setup to generate the systemd unit /
-# Docker files. User creation and SSH hardening are setup-ssh.sh's job,
-# not this script's -- see --help there.
+# fetches the wcp-server release binary if none is present, then runs
+# its own --setup to generate the systemd unit / Docker files.
+# WCP_VERSION pins the release (default: latest). User creation and SSH
+# hardening are setup-ssh.sh's job, not this script's -- see --help there.
 set -euo pipefail
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly REPO="dhavids/wcp"
 source "$SCRIPT_DIR/utils/sh/print.sh"
 source "$SCRIPT_DIR/utils/sh/guard.sh"
 
@@ -16,6 +18,7 @@ HOST_IP=""
 ADDR=""
 CONTAINER=""
 DATA_DIR=""
+BUILD=""
 ONLY=""
 SKIP=""
 START=""
@@ -37,6 +40,8 @@ Optional:
   --addr ADDR          Listen address override (passed to server --setup)
   --container NAME     Docker mode: container name
   --data-dir DIR       Bare metal mode: data directory
+  --build              Docker mode: build the image from source instead of
+                       pulling the release image
   --only STEPS         Run only these comma-separated steps
   --skip STEPS         Run all steps except these comma-separated ones
   --start STEP         Resume from this step onward
@@ -49,6 +54,7 @@ list_steps() {
     cat << 'STEPS'
 Steps (run in this order by default):
   install-req   Install whatever --mode/--network need (docker, tailscale)
+  fetch-server  Download the wcp-server release binary unless one is present
   generate      Run server --setup to write the systemd/Docker files
 STEPS
 }
@@ -85,13 +91,54 @@ step_install_req() {
     bash "$SCRIPT_DIR/utils/sh/install-req.sh" "${reqs[@]}"
 }
 
+step_fetch_server() {
+    if [ -x "$SCRIPT_DIR/wcp-server" ] || command -v wcp-server &> /dev/null; then
+        print_info "wcp-server binary already present, not downloading"
+        return
+    fi
+    local arch tag target base workdir expected
+    case "$(uname -m)" in
+        x86_64) arch="amd64" ;;
+        aarch64|arm64) arch="arm64" ;;
+        *) print_error "no wcp-server release for $(uname -m)"; exit 1 ;;
+    esac
+    tag="${WCP_VERSION:-}"
+    if [ -z "$tag" ]; then
+        # /releases/latest redirects to /releases/tag/<tag>
+        target="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
+            "https://github.com/$REPO/releases/latest")"
+        tag="${target##*/releases/tag/}"
+        if [ "$tag" = "$target" ] || [ -z "$tag" ]; then
+            print_error "no published release found for $REPO"
+            exit 1
+        fi
+    fi
+
+    local asset="wcp-server_linux_$arch"
+    base="https://github.com/$REPO/releases/download/$tag"
+    workdir="$(mktemp -d)"
+    print_info "downloading $asset @ $tag"
+    curl -fsSL -o "$workdir/$asset" "$base/$asset"
+    curl -fsSL -o "$workdir/checksums.txt" "$base/checksums.txt"
+    expected="$(grep " $asset\$" "$workdir/checksums.txt" | cut -d' ' -f1)"
+    if [ -z "$expected" ] ||
+        [ "$(sha256sum "$workdir/$asset" | cut -d' ' -f1)" != "$expected" ]; then
+        print_error "checksum mismatch for $asset"
+        rm -rf "$workdir"
+        exit 1
+    fi
+    install -m 755 "$workdir/$asset" "$SCRIPT_DIR/wcp-server"
+    rm -rf "$workdir"
+    print_info "installed $SCRIPT_DIR/wcp-server ($tag)"
+}
+
 step_generate() {
     local server_bin="$SCRIPT_DIR/wcp-server"
     if [ ! -f "$server_bin" ] || [ ! -x "$server_bin" ]; then
         if command -v wcp-server &> /dev/null; then
             server_bin="wcp-server"
         else
-            print_error "no server binary found -- build it first:"
+            print_error "no server binary found -- run the fetch-server step, or:"
             print_error "  go build -o wcp-server ./server"
             exit 1
         fi
@@ -104,6 +151,7 @@ step_generate() {
     [ -n "$ADDR" ] && args+=(-addr "$ADDR")
     [ -n "$CONTAINER" ] && args+=(-container "$CONTAINER")
     [ -n "$DATA_DIR" ] && args+=(-data-dir "$DATA_DIR")
+    [ -n "$BUILD" ] && args+=(-build)
     "$server_bin" "${args[@]}"
 }
 
@@ -118,6 +166,7 @@ while [ $# -gt 0 ]; do
         --addr) ADDR="$2"; shift 2 ;;
         --container) CONTAINER="$2"; shift 2 ;;
         --data-dir) DATA_DIR="$2"; shift 2 ;;
+        --build) BUILD="1"; shift ;;
         --only) ONLY="$2"; shift 2 ;;
         --skip) SKIP="$2"; shift 2 ;;
         --start) START="$2"; shift 2 ;;
@@ -138,7 +187,8 @@ fi
 
 # Run
 
-should_run "install-req" && step_install_req
-should_run "generate"    && step_generate
+should_run "install-req"  && step_install_req
+should_run "fetch-server" && step_fetch_server
+should_run "generate"     && step_generate
 
 print_info "done. See the printed next steps above to bring the server up."

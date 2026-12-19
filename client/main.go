@@ -66,6 +66,10 @@ func runWcp(args []string) int {
 		fmt.Print(Usage())
 		return 0
 	}
+	if f.Version {
+		fmt.Println(version)
+		return 0
+	}
 	if f.Update {
 		return rtlog.Track(entryPoint(), "update", args, func() int { return doUpdate() })
 	}

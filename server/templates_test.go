@@ -11,7 +11,7 @@ func TestRenderSystemdUnit(t *testing.T) {
 }
 
 func TestRenderComposeFile(t *testing.T) {
-	compose := renderComposeFile("wcp", ":8081")
+	compose := renderComposeFile("wcp", ":8081", "")
 	for _, want := range []string{
 		"container_name: wcp",
 		`["-data-dir", "/data", "-addr", ":8081"]`,
@@ -44,11 +44,19 @@ func TestRenderSwcpDockerUsesDockerExec(t *testing.T) {
 }
 
 func TestRenderComposeFilePublishesOnBindIP(t *testing.T) {
-	compose := renderComposeFile("wcp", "100.64.0.5:8081")
+	compose := renderComposeFile("wcp", "100.64.0.5:8081", "")
 	for _, want := range []string{`- "100.64.0.5:8081:8081"`, `"-addr", ":8081"`} {
 		if !contains(compose, want) {
 			t.Fatalf("expected compose file to contain %q, got:\n%s", want, compose)
 		}
+	}
+}
+
+func TestRenderComposeFilePullsReleaseImage(t *testing.T) {
+	compose := renderComposeFile("wcp", ":8081", "ghcr.io/dhavids/wcp-server:v1.0.0")
+	if !contains(compose, "image: ghcr.io/dhavids/wcp-server:v1.0.0") ||
+		contains(compose, "build: .") {
+		t.Fatalf("expected an image line and no build line, got:\n%s", compose)
 	}
 }
 

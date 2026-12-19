@@ -20,8 +20,17 @@ function Resolve-Tag {
     if ($Version -ne "latest") {
         return $Version
     }
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest"
-    return $release.tag_name
+    # /releases/latest redirects to /releases/tag/<tag>, no API call needed
+    $req = [System.Net.WebRequest]::Create("https://github.com/$Repo/releases/latest")
+    $req.Method = "HEAD"
+    $req.AllowAutoRedirect = $false
+    $resp = $req.GetResponse()
+    $location = $resp.Headers["Location"]
+    $resp.Close()
+    if ($location -notmatch "/releases/tag/(.+)$") {
+        throw "no published release found for $Repo"
+    }
+    return $Matches[1]
 }
 
 function Get-Release($tag, $workDir) {

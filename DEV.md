@@ -133,21 +133,40 @@ sudo bash server/wcp/deploy.sh --host-ip <this box's tailscale ip> -d <domain>
   (`derp/setup.sh --prepare`) — `deploy.sh` reuses its
   `cloudflared`/DNS tooling rather than its own copy.
 
-## 5. Cutting a release (client distribution)
+## 5. Cutting a release
 
 End users install the client via `install.sh`/`install.ps1`
 (`README.md`), which both fetch a binary from a GitHub release —
-there has to be one for them to work. `promote.sh --release <version>`
-builds it after promoting `dev` into `main`:
+there has to be one for them to work. `promote.sh` previews by
+default; one command promotes `dev` into `main`, pushes both, then tags
+`main` and pushes the tag:
 
 ```
-./promote.sh --push --release v0.1.0
+./promote.sh                                      # preview main's changes
+./promote.sh --apply --push --release v0.1.0      # or patch|minor|major
 ```
 
-- Cross-compiles `client` for linux/darwin (amd64+arm64) and
-  windows/amd64 into `dist/`, writes `dist/checksums.txt`, tags
-  `main` at `<version>`, and runs `gh release create` — needs the
-  `gh` CLI authenticated against the repo.
+- `main` is never checked out: it gets `dev`'s tree minus the
+  `export-ignore` paths in `.gitattributes` (tests, `DEV.md`,
+  `build.go`, `promote.sh`), committed as a merge of `main` and the dev
+  commit with the dev commit's subject (`--message` overrides).
+  Nothing to change is a no-op, so the same command also just pushes
+  and tags.
+- A promotion on top of unpushed ones is refused; `--reapply` redoes
+  the unpushed promotions as one.
+
+- The pushed tag starts `.github/workflows/release.yml`, which builds
+  `wcp_<os>_<arch>` for linux/darwin (amd64+arm64) and windows/amd64,
+  `wcp-server_linux_<arch>` for amd64+arm64, all stamped with the tag
+  (`--version`), writes `checksums.txt` and publishes the release. It
+  also pushes `ghcr.io/dhavids/wcp-server:<tag>` and `:latest` for
+  amd64+arm64.
+- The first image push creates the ghcr package; check under the
+  repo's Packages that it is public, or `docker compose pull` needs a
+  login.
+- `setup.sh`'s `fetch-server` step downloads the release's
+  `wcp-server` when no binary is present, and Docker mode then pulls
+  the matching image (`--build` builds from source instead).
 - `--only`/`--skip` (comma-separated step names: `check`, `test`,
   `docs`, `promote`, `push`, `release`) resume a run that failed
   partway through instead of replaying everything.
@@ -204,7 +223,7 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up                            # copy the link straight from this terminal
 tailscale ip -4                              # note this — VM 2/3 target it
 
-go build -o wcp-server ./server              # or a release binary once one exists
+# setup.sh fetches the release wcp-server; or: go build -o wcp-server ./server
 sudo bash setup.sh --mode bare --network tailscale
 sudo cp ./wcp-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -294,6 +313,8 @@ server --setup
     generate bare metal or Docker install files
   -addr string
     	address to listen on (default ":8081")
+  -build
+    	docker mode: build the image from source instead of pulling the release image
   -container string
     	docker mode: container name (default "wcp")
   -data-dir string
@@ -304,6 +325,9 @@ server --setup
     	install mode: bare or docker (prompted if omitted)
   -network string
     	deployment style: tailscale, direct, or domain
+
+server --version
+    print this build's version
 
 ```
 <!-- END GENERATED: server --help -->

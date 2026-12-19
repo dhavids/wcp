@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,9 +15,13 @@ import (
 
 const (
 	updateRepo       = "dhavids/wcp"
-	releaseAPITime   = 10 * time.Second
+	releaseCheckTime = 10 * time.Second
 	releaseFetchTime = 60 * time.Second
 )
+
+// version is the release tag this binary was built from, stamped by the
+// release workflow with -ldflags "-X main.version=<tag>".
+var version = "dev"
 
 // aliasNames are the other argv[0] names a release install places
 // alongside wcp — kept in one spot since both self-update and
@@ -35,6 +38,10 @@ func selfUpdateFromRelease(installedReal string) int {
 	if err != nil {
 		printError(err.Error())
 		return 1
+	}
+	if tag == version {
+		printInfo("already up to date (" + tag + "): " + installedReal)
+		return 0
 	}
 
 	asset := releaseAssetName()
@@ -106,28 +113,28 @@ func releaseAssetName() string {
 	return fmt.Sprintf("wcp_%s_%s", runtime.GOOS, runtime.GOARCH)
 }
 
+// latestReleaseTag reads the latest release's tag from where GitHub's
+// /releases/latest page redirects, without using the rate-limited API.
 func latestReleaseTag() (string, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", updateRepo)
-	httpClient := &http.Client{Timeout: releaseAPITime}
-	resp, err := httpClient.Get(url)
+	url := fmt.Sprintf("https://github.com/%s/releases/latest", updateRepo)
+	httpClient := &http.Client{
+		Timeout: releaseCheckTime,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := httpClient.Head(url)
 	if err != nil {
 		return "", fmt.Errorf("checking for a release: %w", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("checking for a release: unexpected status %s", resp.Status)
-	}
+	resp.Body.Close()
 
-	var release struct {
-		TagName string `json:"tag_name"`
+	location := resp.Header.Get("Location")
+	_, tag, found := strings.Cut(location, "/releases/tag/")
+	if resp.StatusCode != http.StatusFound || !found || tag == "" {
+		return "", fmt.Errorf("checking for a release: no published release found")
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
-		return "", fmt.Errorf("parsing release info: %w", err)
-	}
-	if release.TagName == "" {
-		return "", fmt.Errorf("no release tag found")
-	}
-	return release.TagName, nil
+	return tag, nil
 }
 
 func downloadFile(url, dst string) error {

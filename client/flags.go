@@ -31,6 +31,7 @@ type Flags struct {
 	ClearBuffer  bool
 	Full         bool
 	Update       bool
+	Version      bool
 	Uninstall    bool
 	NoStoredKey  bool
 	Permanent    bool
@@ -77,6 +78,7 @@ Options:
       --update           self-update to the latest release; from a repo
                          clone (./wcp --update), copies this build instead
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
+      --version          print this build's version
   -v, --paste            upload the clipboard contents (takes no arguments)
   -z, --no-stored-key    ignore the stored key for this run
   -d, --download-dir <dir>  save a retrieved file here instead of the
@@ -226,6 +228,8 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.Full = true
 		case "--update":
 			f.Update = true
+		case "--version":
+			f.Version = true
 		case "--uninstall":
 			f.Uninstall = true
 		case "--hotkey-daemon":

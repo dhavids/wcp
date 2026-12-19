@@ -15,11 +15,13 @@ const (
 	setupDockerfile  = "./Dockerfile"
 	setupSwcpPath    = "./swcp"
 	defaultContainer = "wcp"
+	releaseImage     = "ghcr.io/dhavids/wcp-server"
 )
 
 // setupFlagSet builds `--setup`'s flags — shared with helpText.
 func setupFlagSet() (
 	fs *flag.FlagSet, mode, dataDir, addr, container, network, hostIP *string,
+	build *bool,
 ) {
 	fs = flag.NewFlagSet("server --setup", flag.ContinueOnError)
 	mode = fs.String("mode", "", "install mode: bare or docker (prompted if omitted)")
@@ -28,7 +30,9 @@ func setupFlagSet() (
 	container = fs.String("container", defaultContainer, "docker mode: container name")
 	network = fs.String("network", "", "deployment style: tailscale, direct, or domain")
 	hostIP = fs.String("host-ip", "", "network direct: this box's public IP")
-	return fs, mode, dataDir, addr, container, network, hostIP
+	build = fs.Bool("build", false,
+		"docker mode: build the image from source instead of pulling the release image")
+	return fs, mode, dataDir, addr, container, network, hostIP, build
 }
 
 // runSetup backs `server --setup` — the interactive installer that
@@ -38,7 +42,7 @@ func setupFlagSet() (
 // nothing privileged happens without the person explicitly running
 // it themselves.
 func runSetup(args []string) int {
-	fs, mode, dataDir, addr, container, network, hostIP := setupFlagSet()
+	fs, mode, dataDir, addr, container, network, hostIP, build := setupFlagSet()
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -64,7 +68,12 @@ func runSetup(args []string) int {
 	case "bare":
 		code = setupBareMetal(*dataDir, resolvedAddr)
 	case "docker":
-		code = setupDocker(resolvedAddr, *container)
+		// A dev build has no published image to pull
+		image := ""
+		if !*build && version != "dev" {
+			image = releaseImage + ":" + version
+		}
+		code = setupDocker(resolvedAddr, *container, image)
 	default:
 		fmt.Fprintf(
 			os.Stderr, "server: unknown install mode %q (want bare/docker)\n", chosen,
@@ -123,13 +132,17 @@ func setupBareMetal(dataDir, addr string) int {
 	return 0
 }
 
-func setupDocker(addr, container string) int {
-	err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+func setupDocker(addr, container, image string) int {
+	written := []string{setupComposePath, setupSwcpPath}
+	if image == "" {
+		err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		written = append([]string{setupDockerfile}, written...)
 	}
-	compose := renderComposeFile(container, addr)
+	compose := renderComposeFile(container, addr, image)
 	if err := os.WriteFile(setupComposePath, []byte(compose), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -140,12 +153,13 @@ func setupDocker(addr, container string) int {
 		return 1
 	}
 
-	fmt.Printf(
-		"docker setup written: %s, %s, %s\n\n",
-		setupDockerfile, setupComposePath, setupSwcpPath,
-	)
+	fmt.Printf("docker setup written: %s\n\n", strings.Join(written, ", "))
 	fmt.Println("Next steps:")
-	fmt.Println("  docker compose up -d --build")
+	if image == "" {
+		fmt.Println("  docker compose up -d --build")
+	} else {
+		fmt.Println("  docker compose pull && docker compose up -d")
+	}
 	fmt.Printf("  sudo cp %s /usr/local/bin/swcp\n", setupSwcpPath)
 	return 0
 }

@@ -21,6 +21,10 @@ import (
 // install & setup section).
 const defaultDataDir = "/var/lib/wcp"
 
+// version is the release tag this binary was built from, stamped by the
+// release workflow with -ldflags "-X main.version=<tag>".
+var version = "dev"
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
@@ -42,6 +46,9 @@ func run(args []string) int {
 			return runSetQuota(args[1:])
 		case "--setup":
 			return runSetup(args[1:])
+		case "--version":
+			fmt.Println(version)
+			return 0
 		case "--help", "-h":
 			fmt.Print(helpText())
 			return 0

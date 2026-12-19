@@ -8,10 +8,14 @@ import (
 // dockerfileTemplate is static — it only ever builds this same
 // server binary, nothing per-install to substitute into it.
 const dockerfileTemplate = `# syntax=docker/dockerfile:1
-FROM golang:1.27 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG VERSION=dev
 WORKDIR /src
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o /wcp-server ./server
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+    -ldflags "-s -w -X main.version=$VERSION" -o /wcp-server ./server
 RUN mkdir /data /empty-tmp
 
 FROM scratch
@@ -41,19 +45,23 @@ WantedBy=multi-user.target
 `, execPath, dataDir, addr)
 }
 
-// renderComposeFile builds the Docker mode compose file. Data lives
-// at /data inside the container, backed by a named volume, and the
-// container's port is published on addr's host part (all interfaces
-// when addr has none).
-func renderComposeFile(container, addr string) string {
+// renderComposeFile builds the Docker mode compose file, pulling image
+// or building from source when image is "". Data lives at /data inside
+// the container, backed by a named volume, and the container's port is
+// published on addr's host part (all interfaces when addr has none).
+func renderComposeFile(container, addr, image string) string {
 	host, port, _ := strings.Cut(addr, ":")
 	publish := port + ":" + port
 	if host != "" {
 		publish = host + ":" + publish
 	}
+	source := "build: ."
+	if image != "" {
+		source = "image: " + image
+	}
 	return fmt.Sprintf(`services:
   %s:
-    build: .
+    %s
     container_name: %s
     restart: unless-stopped
     volumes:
@@ -64,7 +72,7 @@ func renderComposeFile(container, addr string) string {
 
 volumes:
   wcp-data:
-`, container, container, publish, port)
+`, container, source, container, publish, port)
 }
 
 // renderSwcpBareMetal builds the swcp dispatcher for bare metal
