@@ -1,52 +1,154 @@
 #!/bin/bash
 # Promote dev into main: validates dev is clean and passing, then
-# fast-forwards main to dev's tip. Never pushes on its own -- pass
-# --push to also push main to origin afterward.
-#
-# Unlike owrap's own deploy.py, this doesn't filter any files out of
-# the promoted snapshot -- wcp has no dev-only tooling (tests ship
-# fine in the public repo), so main is just dev's history, not a
-# separate filtered export.
+# commits dev's tree onto main with *_test.go/DEV.md/build.go
+# stripped -- main ships code and the user-facing README only. Never
+# pushes or releases on its own -- pass --push to also push main (and
+# a release tag) to origin, and --release <version> to additionally
+# cross-compile and publish a GitHub release the install scripts can
+# fetch from. --only/--skip take comma-separated step names (check,
+# test, docs, promote, push, release) to resume a failed run.
 set -euo pipefail
 
-DEV_BRANCH="dev"
-MAIN_BRANCH="main"
+readonly DEV_BRANCH="dev"
+readonly MAIN_BRANCH="main"
+readonly DIST_DIR="dist"
+readonly PLATFORMS=(
+    "linux amd64"
+    "linux arm64"
+    "darwin amd64"
+    "darwin arm64"
+    "windows amd64"
+)
 
 push=0
-for arg in "$@"; do
-    case "$arg" in
-        --push) push=1 ;;
-        *)
-            echo "promote.sh: unknown argument '$arg'" >&2
-            exit 1
-            ;;
+release_version=""
+only=""
+skip=""
+
+
+# Logging
+
+print_info() {
+    echo "[info] $1"
+}
+
+print_error() {
+    echo "[error] $1" >&2
+}
+
+
+# Argument parsing
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --push) push=1; shift ;;
+        --release) release_version="$2"; shift 2 ;;
+        --only) only="$2"; shift 2 ;;
+        --skip) skip="$2"; shift 2 ;;
+        *) print_error "unknown argument: $1"; exit 1 ;;
     esac
 done
 
-current_branch="$(git rev-parse --abbrev-ref HEAD)"
-if [[ "$current_branch" != "$DEV_BRANCH" ]]; then
-    echo "promote.sh: must be run from '$DEV_BRANCH' (currently on '$current_branch')" >&2
+if [[ -n "$release_version" && "$push" -ne 1 ]]; then
+    print_error "--release needs --push (a release publishes a pushed tag)"
     exit 1
 fi
 
-if [[ -n "$(git status --porcelain)" ]]; then
-    echo "promote.sh: '$DEV_BRANCH' has uncommitted changes" >&2
-    exit 1
-fi
+should_run() {
+    local name="$1"
+    if [[ -n "$only" ]]; then
+        [[ ",$only," == *",$name,"* ]]
+        return
+    fi
+    [[ -z "$skip" || ",$skip," != *",$name,"* ]]
+}
 
-echo "promote.sh: running go vet + go test..."
-go vet ./...
-go test ./...
 
-target_commit="$(git rev-parse --short HEAD)"
-echo "promote.sh: fast-forwarding '$MAIN_BRANCH' to '$DEV_BRANCH' ($target_commit)"
-git branch -f "$MAIN_BRANCH" "$DEV_BRANCH"
+# Steps
 
-if [[ "$push" -eq 1 ]]; then
-    echo "promote.sh: pushing '$MAIN_BRANCH' to origin"
+step_check() {
+    local current_branch
+    current_branch="$(git rev-parse --abbrev-ref HEAD)"
+    if [[ "$current_branch" != "$DEV_BRANCH" ]]; then
+        print_error "must be run from '$DEV_BRANCH' (currently on '$current_branch')"
+        exit 1
+    fi
+    if [[ -n "$(git status --porcelain)" ]]; then
+        print_error "'$DEV_BRANCH' has uncommitted changes"
+        exit 1
+    fi
+}
+
+step_test() {
+    print_info "running go vet + go test..."
+    go vet ./...
+    go test ./...
+}
+
+step_docs() {
+    print_info "checking README.md/DEV.md against the real CLI..."
+    go run build.go --check
+}
+
+step_promote() {
+    target_commit="$(git rev-parse --short HEAD)"
+    print_info "promoting '$DEV_BRANCH' ($target_commit) into '$MAIN_BRANCH'"
+    if git show-ref --verify --quiet "refs/heads/$MAIN_BRANCH"; then
+        git checkout "$MAIN_BRANCH"
+    else
+        git checkout -b "$MAIN_BRANCH"
+    fi
+    git read-tree --reset -u "$DEV_BRANCH"
+    git ls-files -- '*_test.go' 'DEV.md' 'build.go' | xargs -r git rm -q --
+    git commit -q -m "Promote dev @ $target_commit"
+}
+
+step_push() {
+    print_info "pushing '$MAIN_BRANCH' to origin"
     git push origin "$MAIN_BRANCH"
+}
+
+step_release() {
+    if ! command -v gh &> /dev/null; then
+        print_error "gh CLI not found -- install it to publish releases"
+        exit 1
+    fi
+
+    print_info "tagging $release_version on '$MAIN_BRANCH'"
+    git tag "$release_version"
+    git push origin "$release_version"
+
+    rm -rf "$DIST_DIR"
+    mkdir -p "$DIST_DIR"
+    local platform goos goarch out
+    for platform in "${PLATFORMS[@]}"; do
+        read -r goos goarch <<< "$platform"
+        out="$DIST_DIR/wcp_${goos}_${goarch}"
+        [[ "$goos" == "windows" ]] && out="$out.exe"
+        print_info "building $out"
+        CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -o "$out" ./client
+    done
+    (cd "$DIST_DIR" && sha256sum wcp_* > checksums.txt)
+
+    print_info "publishing release $release_version"
+    gh release create "$release_version" "$DIST_DIR"/* \
+        --title "$release_version" --notes "wcp $release_version"
+}
+
+
+# Run
+
+should_run check && step_check
+should_run test && step_test
+should_run docs && step_docs
+should_run promote && step_promote
+if [[ "$push" -eq 1 ]]; then
+    should_run push && step_push
 else
-    echo "promote.sh: done locally -- pass --push to also push '$MAIN_BRANCH' to origin"
+    print_info "done locally -- pass --push to also push '$MAIN_BRANCH' to origin"
+fi
+if [[ -n "$release_version" ]]; then
+    should_run release && step_release
 fi
 
-git checkout "$DEV_BRANCH" >/dev/null
+git checkout "$DEV_BRANCH" > /dev/null

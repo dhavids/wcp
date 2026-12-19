@@ -1,0 +1,79 @@
+# Installs wcp (and the wcpc/wcpp/wcpv aliases) from a GitHub release —
+# Windows. Usage: irm <raw-url>/install.ps1 | iex
+param(
+    [string]$Version = "latest",
+    [string]$InstallDir = "$env:LOCALAPPDATA\wcp\bin"
+)
+
+$ErrorActionPreference = "Stop"
+$Repo = "dhavids/wcp"
+$Aliases = @("wcpc", "wcpp", "wcpv")
+
+# Some Windows 10 builds default to TLS 1.0, which GitHub rejects silently.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+function Write-Info($msg) {
+    Write-Host "[info] $msg"
+}
+
+function Resolve-Tag {
+    if ($Version -ne "latest") {
+        return $Version
+    }
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest"
+    return $release.tag_name
+}
+
+function Get-Release($tag, $workDir) {
+    $asset = "wcp_windows_amd64.exe"
+    $base = "https://github.com/$Repo/releases/download/$tag"
+    Write-Info "downloading $asset @ $tag"
+    Invoke-WebRequest -Uri "$base/$asset" -OutFile "$workDir\$asset"
+    Invoke-WebRequest -Uri "$base/checksums.txt" -OutFile "$workDir\checksums.txt"
+    return $asset
+}
+
+function Test-Checksum($workDir, $asset) {
+    $line = Select-String -Path "$workDir\checksums.txt" -Pattern " $asset$"
+    if (-not $line) {
+        throw "no checksum entry for $asset in checksums.txt"
+    }
+    $expected = ($line.Line -split " ")[0]
+    $actual = (Get-FileHash -Path "$workDir\$asset" -Algorithm SHA256).Hash.ToLower()
+    if ($expected -ne $actual) {
+        throw "checksum mismatch for $asset (got $actual, want $expected)"
+    }
+}
+
+function Install-Binary($workDir, $asset) {
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    Copy-Item -Path "$workDir\$asset" -Destination "$InstallDir\wcp.exe" -Force
+    foreach ($name in $Aliases) {
+        Copy-Item -Path "$InstallDir\wcp.exe" -Destination "$InstallDir\$name.exe" -Force
+    }
+    Write-Info "installed wcp.exe + $($Aliases -join ', ') to $InstallDir"
+}
+
+function Add-ToUserPath {
+    # $env:Path is machine+user combined — read/write the User value
+    # directly so this doesn't silently drop the machine-level PATH.
+    $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+    if ($userPath -split ";" -contains $InstallDir) {
+        return
+    }
+    $newPath = if ($userPath) { "$userPath;$InstallDir" } else { $InstallDir }
+    [Environment]::SetEnvironmentVariable("PATH", $newPath, "User")
+    Write-Info "added $InstallDir to your User PATH — open a new terminal to pick it up"
+}
+
+$tempPath = Join-Path $env:TEMP ([guid]::NewGuid())
+$workDir = New-Item -ItemType Directory -Force -Path $tempPath
+try {
+    $tag = Resolve-Tag
+    $asset = Get-Release $tag $workDir
+    Test-Checksum $workDir $asset
+    Install-Binary $workDir $asset
+    Add-ToUserPath
+} finally {
+    Remove-Item -Recurse -Force $workDir -ErrorAction SilentlyContinue
+}

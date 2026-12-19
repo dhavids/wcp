@@ -127,7 +127,7 @@ func runHotkeyDaemonMode() int {
 				simulateCopyAndWait()
 				return runWcpc(nil)
 			default:
-				return runWcpp()
+				return runWcpp(nil)
 			}
 		})
 		if rc != 0 {

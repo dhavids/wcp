@@ -193,6 +193,35 @@ func TestDownloadPathStorage(t *testing.T) {
 	}
 }
 
+func TestHostStorage(t *testing.T) {
+	sandbox(t)
+
+	if got, err := ReadStoredHost(); err != nil || got != "" {
+		t.Fatalf("ReadStoredHost() = %q, %v; want empty, nil", got, err)
+	}
+	if has, err := HasStoredHost(); err != nil || has {
+		t.Fatalf("HasStoredHost() = %v, %v; want false, nil", has, err)
+	}
+
+	if err := WriteStoredHost("http://100.64.0.1:8081"); err != nil {
+		t.Fatalf("WriteStoredHost: %v", err)
+	}
+	if has, err := HasStoredHost(); err != nil || !has {
+		t.Fatalf("HasStoredHost() = %v, %v; want true, nil", has, err)
+	}
+	want := "http://100.64.0.1:8081"
+	if got, err := ReadStoredHost(); err != nil || got != want {
+		t.Fatalf("ReadStoredHost() = %q, %v; want %q", got, err, want)
+	}
+
+	if err := DeleteStoredHost(); err != nil {
+		t.Fatalf("DeleteStoredHost: %v", err)
+	}
+	if got, _ := ReadStoredHost(); got != "" {
+		t.Errorf("after delete, ReadStoredHost() = %q, want empty", got)
+	}
+}
+
 func TestDefaultDownloadDirFallsBackToWcpFolder(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)

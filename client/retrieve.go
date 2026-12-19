@@ -61,6 +61,10 @@ func implicitRetrieve(f *Flags, candidate string, sink outputSink) (ok bool, exi
 		encKey = candidate[i+1:]
 	}
 
+	if looksLikeWcpHostTarget(actual) {
+		return true, retrieveWcpHostCode(f, actual, encKey, f.OutFile, sink)
+	}
+
 	b, idFull, decodeOK := code.DecodeCode(actual)
 	if !decodeOK {
 		return false, 0
@@ -118,6 +122,10 @@ func explicitRetrieve(f *Flags, target, retrievalKey, outFile string, sink outpu
 			actual = target[:i]
 			encKey = target[i+1:]
 		}
+	}
+
+	if looksLikeWcpHostTarget(actual) {
+		return retrieveWcpHostCode(f, actual, encKey, outFile, sink)
 	}
 
 	b, idFull, ok := code.DecodeCode(actual)

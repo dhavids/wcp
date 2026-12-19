@@ -68,6 +68,12 @@ func DownloadPathPath() string {
 	return filepath.Join(xdgConfigHome(), "wcp", "download-path")
 }
 
+// HostPath returns the stored wcp-host endpoint file path, honoring
+// $XDG_CONFIG_HOME.
+func HostPath() string {
+	return filepath.Join(xdgConfigHome(), "wcp", "host")
+}
+
 // DefaultDownloadDir returns the platform's own Downloads folder
 // (checked under $HOME/Downloads and $HOME/downloads, which covers
 // Linux, macOS, and Windows' %USERPROFILE%\Downloads alike) if it
@@ -325,6 +331,54 @@ func WriteDownloadPath(path string) error {
 // resetting future reads back to DefaultDownloadDir.
 func DeleteDownloadPath() error {
 	err := os.Remove(DownloadPathPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// ReadStoredHost returns the stored wcp-host endpoint, or "" if none
+// is set.
+func ReadStoredHost() (string, error) {
+	data, err := os.ReadFile(HostPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("config: reading stored host: %w", err)
+	}
+	return strings.TrimRight(string(data), "\n"), nil
+}
+
+// HasStoredHost reports whether a stored wcp-host endpoint exists,
+// without reading its contents.
+func HasStoredHost() (bool, error) {
+	_, err := os.Stat(HostPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("config: %w", err)
+	}
+	return true, nil
+}
+
+// WriteStoredHost stores url as-is — callers validate shape, if any,
+// before calling this.
+func WriteStoredHost(url string) error {
+	path := HostPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(url+"\n"), 0o600); err != nil {
+		return fmt.Errorf("config: writing stored host: %w", err)
+	}
+	return nil
+}
+
+// DeleteStoredHost removes the stored wcp-host endpoint, if any.
+func DeleteStoredHost() error {
+	err := os.Remove(HostPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

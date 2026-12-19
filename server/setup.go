@@ -1,0 +1,148 @@
+package main
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+const (
+	setupUnitPath    = "./wcp-server.service"
+	setupComposePath = "./docker-compose.yml"
+	setupDockerfile  = "./Dockerfile"
+	setupSwcpPath    = "./swcp"
+	defaultContainer = "wcp"
+)
+
+// setupFlagSet builds `--setup`'s flags — shared with helpText.
+func setupFlagSet() (
+	fs *flag.FlagSet, mode, dataDir, addr, container, network, hostIP *string,
+) {
+	fs = flag.NewFlagSet("server --setup", flag.ContinueOnError)
+	mode = fs.String("mode", "", "install mode: bare or docker (prompted if omitted)")
+	dataDir = fs.String("data-dir", defaultDataDir, "bare metal mode: data directory")
+	addr = fs.String("addr", ":8081", "address to listen on")
+	container = fs.String("container", defaultContainer, "docker mode: container name")
+	network = fs.String("network", "", "deployment style: tailscale, direct, or domain")
+	hostIP = fs.String("host-ip", "", "network direct: this box's public IP")
+	return fs, mode, dataDir, addr, container, network, hostIP
+}
+
+// runSetup backs `server --setup` — the interactive installer that
+// picks bare metal or Docker, then writes out whichever files that
+// mode needs. It never starts a service or a container itself; it
+// only generates files and prints the exact commands to run next, so
+// nothing privileged happens without the person explicitly running
+// it themselves.
+func runSetup(args []string) int {
+	fs, mode, dataDir, addr, container, network, hostIP := setupFlagSet()
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	chosen := *mode
+	if chosen == "" {
+		var err error
+		chosen, err = promptMode(os.Stdin)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+
+	resolvedAddr, notes, err := applyNetworkMode(*network, *hostIP, chosen, *addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	var code int
+	switch chosen {
+	case "bare":
+		code = setupBareMetal(*dataDir, resolvedAddr)
+	case "docker":
+		code = setupDocker(resolvedAddr, *container)
+	default:
+		fmt.Fprintf(os.Stderr, "server: unknown install mode %q (want bare/docker)\n", chosen)
+		return 1
+	}
+	if code == 0 && len(notes) > 0 {
+		fmt.Println()
+		for _, n := range notes {
+			fmt.Println(n)
+		}
+	}
+	return code
+}
+
+// Helpers
+
+func promptMode(in io.Reader) (string, error) {
+	fmt.Print("Install mode? [bare/docker]: ")
+	scanner := bufio.NewScanner(in)
+	if !scanner.Scan() {
+		return "", fmt.Errorf("server: no install mode given")
+	}
+	return strings.TrimSpace(strings.ToLower(scanner.Text())), nil
+}
+
+func setupBareMetal(dataDir, addr string) int {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	execPath, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	unit := renderSystemdUnit(execPath, dataDir, addr)
+	if err := os.WriteFile(setupUnitPath, []byte(unit), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	swcp := renderSwcpBareMetal(execPath, dataDir)
+	if err := os.WriteFile(setupSwcpPath, []byte(swcp), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	fmt.Printf("bare metal setup written: %s, %s\n\n", setupUnitPath, setupSwcpPath)
+	fmt.Println("Next steps:")
+	fmt.Printf("  sudo cp %s /etc/systemd/system/\n", setupUnitPath)
+	fmt.Println("  sudo systemctl daemon-reload")
+	fmt.Println("  sudo systemctl enable --now wcp-server")
+	fmt.Printf("  sudo cp %s /usr/local/bin/swcp\n", setupSwcpPath)
+	return 0
+}
+
+func setupDocker(addr, container string) int {
+	if err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	compose := renderComposeFile(container, addr)
+	if err := os.WriteFile(setupComposePath, []byte(compose), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	swcp := renderSwcpDocker(container)
+	if err := os.WriteFile(setupSwcpPath, []byte(swcp), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	fmt.Printf(
+		"docker setup written: %s, %s, %s\n\n",
+		setupDockerfile, setupComposePath, setupSwcpPath,
+	)
+	fmt.Println("Next steps:")
+	fmt.Println("  docker compose up -d --build")
+	fmt.Printf("  sudo cp %s /usr/local/bin/swcp\n", setupSwcpPath)
+	return 0
+}

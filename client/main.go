@@ -31,7 +31,7 @@ func dispatch(args []string) int {
 	case "wcpc":
 		return rtlog.Track(entryPoint(), "wcpc", args, func() int { return runWcpc(args[1:]) })
 	case "wcpp":
-		return rtlog.Track(entryPoint(), "wcpp", args, func() int { return runWcpp() })
+		return rtlog.Track(entryPoint(), "wcpp", args, func() int { return runWcpp(args[1:]) })
 	case "wcpv":
 		return rtlog.Track(entryPoint(), "wcpv", args, func() int { return runWcpv(args[1:]) })
 	default:
@@ -42,6 +42,11 @@ func dispatch(args []string) int {
 // runWcp is the full CLI's entry point once argv[0] has been resolved to
 // the default mode.
 func runWcp(args []string) int {
+	if len(args) > 0 && args[0] == "check" {
+		return rtlog.Track(entryPoint(), "check", args, func() int {
+			return runCheck(args[1:])
+		})
+	}
 	if isVerbCommand(args) {
 		return runVerb(args)
 	}
@@ -57,6 +62,9 @@ func runWcp(args []string) int {
 	}
 	if f.Update {
 		return rtlog.Track(entryPoint(), "update", args, func() int { return doUpdate() })
+	}
+	if f.Uninstall {
+		return rtlog.Track(entryPoint(), "uninstall", args, func() int { return doUninstall() })
 	}
 	if f.HotkeyDaemon {
 		return runHotkeyDaemonMode()
@@ -126,12 +134,14 @@ func bufferCmdName(f *Flags) string {
 	}
 }
 
-// runPasteUpload handles -v/--paste and wcpc: upload whatever is on
-// the local clipboard right now. If that clipboard text is itself a
-// path to a real file (e.g. the user copied a filepath on purpose),
+// runPasteUpload handles -v/--paste: upload whatever is on the local
+// clipboard right now, to whatever backend is otherwise configured —
+// a generic upload, unlike wcpc below, which always specifically
+// targets the wcp-host buffer slot. If that clipboard text is itself
+// a path to a real file (e.g. the user copied a filepath on purpose),
 // upload the file it names instead of the literal path string —
-// that's the documented way to get a file into wcpc/the copy hotkey,
-// since neither reads actual binary/file clipboard data directly.
+// that's the documented way to get a file into -v/the copy hotkey,
+// since it doesn't read actual binary/file clipboard data directly.
 func runPasteUpload(f *Flags) int {
 	if len(f.Args) > 0 {
 		printError("-v/--paste takes no arguments (it uploads the clipboard)")
@@ -208,8 +218,11 @@ func uploadFromStdin(f *Flags) int {
 	return uploadStdin(f, bytes.NewReader(data))
 }
 
-// runWcpc reads the local clipboard and uploads it — it works against
-// any backend (same as -v/--paste), unlike wcpp/wcpv below.
+// runWcpc reads the local clipboard and pushes it to the configured
+// wcp-host server's single buffer slot — always wcp-host, regardless
+// of the default backend (unlike -v/--paste, a generic upload).
+// wcpp/wcpv (no code) pull this same slot back down on another
+// machine.
 func runWcpc(args []string) int {
 	f, err := ParseArgs(args)
 	if err != nil {
@@ -220,15 +233,26 @@ func runWcpc(args []string) int {
 		fmt.Print(Usage())
 		return 0
 	}
-	return runPasteUpload(f)
+	if len(f.Args) > 0 {
+		printError("wcpc takes no arguments (it pushes the clipboard to your wcp-host buffer)")
+		return 1
+	}
+	return pushClipboardToWcpHostBuffer(f)
 }
 
-// runWcpp needs the self-hosted wcp-host backend's rotating index,
-// which doesn't exist until the server (build order step 5) is
-// deployed — stubbed rather than faked against catbox/litterbox.
-func runWcpp() int {
-	printError("wcpp needs the self-hosted wcp-host backend, not deployed yet")
-	return 1
+// runWcpp pulls the configured wcp-host server's buffer slot — the
+// counterpart to `wcpc`'s push — and prints it to stdout.
+func runWcpp(args []string) int {
+	f, err := ParseArgs(args)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if f.Help {
+		fmt.Print(Usage())
+		return 0
+	}
+	return retrieveWcpHostBuffer(f, stdoutSink)
 }
 
 // runWcpv has two shapes. With a code, it's a generic retrieval — works
@@ -236,8 +260,7 @@ func runWcpp() int {
 // result goes to the clipboard instead of stdout; anything else (a
 // real file, carrying a wcp-name header) is saved exactly like `wcp
 // <code>` would. With no code, it falls back to pulling the
-// self-hosted rotating index's latest entry, which (like wcpp) needs a
-// server that doesn't exist yet.
+// configured wcp-host server's buffer slot, same as `wcpp`.
 func runWcpv(args []string) int {
 	f, err := ParseArgs(args)
 	if err != nil {
@@ -251,6 +274,5 @@ func runWcpv(args []string) int {
 	if len(f.Args) > 0 {
 		return explicitRetrieve(f, f.Args[0], "", f.OutFile, clipboardSink)
 	}
-	printError("wcpv with no code needs the self-hosted wcp-host backend, not deployed yet")
-	return 1
+	return retrieveWcpHostBuffer(f, clipboardSink)
 }

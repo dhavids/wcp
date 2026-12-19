@@ -1,0 +1,126 @@
+#!/bin/bash
+# Installs wcp (and the wcpc/wcpp/wcpv aliases) from a GitHub release —
+# Linux and macOS. Usage: curl -fsSL <raw-url>/install.sh | bash
+# Env overrides: WCP_VERSION (default: latest), WCP_INSTALL_DIR
+set -euo pipefail
+
+readonly REPO="dhavids/wcp"
+readonly ALIASES=(wcpc wcpp wcpv)
+
+version="${WCP_VERSION:-latest}"
+install_dir="${WCP_INSTALL_DIR:-$HOME/.local/bin}"
+
+
+# Logging
+
+print_info() {
+    echo "[info] $1"
+}
+
+print_error() {
+    echo "[error] $1" >&2
+}
+
+
+# Argument parsing
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --version) version="$2"; shift 2 ;;
+        --dir) install_dir="$2"; shift 2 ;;
+        -h|--help)
+            echo "Usage: install.sh [--version <tag>] [--dir <path>]"
+            exit 0
+            ;;
+        *) print_error "unknown argument: $1"; exit 1 ;;
+    esac
+done
+
+
+# Steps
+
+step_detect_platform() {
+    local os_raw arch_raw
+    os_raw="$(uname -s)"
+    arch_raw="$(uname -m)"
+
+    case "$os_raw" in
+        Linux) os="linux" ;;
+        Darwin) os="darwin" ;;
+        *) print_error "unsupported OS: $os_raw"; exit 1 ;;
+    esac
+
+    case "$arch_raw" in
+        x86_64|amd64) arch="amd64" ;;
+        arm64|aarch64) arch="arm64" ;;
+        *) print_error "unsupported architecture: $arch_raw"; exit 1 ;;
+    esac
+
+    asset="wcp_${os}_${arch}"
+}
+
+step_resolve_tag() {
+    if [[ "$version" != "latest" ]]; then
+        tag="$version"
+        return
+    fi
+    tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+        | grep -m1 '"tag_name"' | cut -d'"' -f4)"
+    if [[ -z "$tag" ]]; then
+        print_error "could not resolve the latest release tag"
+        exit 1
+    fi
+}
+
+step_download() {
+    local base="https://github.com/$REPO/releases/download/$tag"
+    workdir="$(mktemp -d)"
+    print_info "downloading $asset @ $tag"
+    curl -fsSL -o "$workdir/$asset" "$base/$asset"
+    curl -fsSL -o "$workdir/checksums.txt" "$base/checksums.txt"
+}
+
+step_verify() {
+    local expected actual
+    expected="$(grep " $asset\$" "$workdir/checksums.txt" | cut -d' ' -f1)"
+    if [[ -z "$expected" ]]; then
+        print_error "no checksum entry for $asset in checksums.txt"
+        exit 1
+    fi
+    actual="$(sha256sum "$workdir/$asset" | cut -d' ' -f1)"
+    if [[ "$expected" != "$actual" ]]; then
+        print_error "checksum mismatch for $asset (got $actual, want $expected)"
+        exit 1
+    fi
+}
+
+step_install() {
+    mkdir -p "$install_dir"
+    install -m 0755 "$workdir/$asset" "$install_dir/wcp"
+    local name
+    for name in "${ALIASES[@]}"; do
+        ln -sf "$install_dir/wcp" "$install_dir/$name"
+    done
+    rm -rf "$workdir"
+    print_info "installed wcp + ${ALIASES[*]} to $install_dir"
+}
+
+step_check_path() {
+    case ":$PATH:" in
+        *":$install_dir:"*) ;;
+        *)
+            print_info "$install_dir is not on PATH — add this to your shell profile:"
+            echo "  export PATH=\"$install_dir:\$PATH\""
+            ;;
+    esac
+}
+
+
+# Run
+
+step_detect_platform
+step_resolve_tag
+step_download
+step_verify
+step_install
+step_check_path

@@ -23,18 +23,28 @@ type uploadConfig struct {
 	storedKey string
 	encrypt   bool
 	lbTime    string
+	backend   code.Backend
+	// wcpMode is "permanent" or "temp" — only meaningful when backend
+	// is code.WcpHost.
+	wcpMode string
 }
 
 // resolveUploadConfig validates flag combinations and decides whether
 // this upload is encrypted, matching configure_upload's decision table
 // exactly: -u (plain) wins, then -e, then a stored key, then litterbox
 // being plain by default, then everything else encrypted by default.
+// -p/--permanent forces the effective backend to wcp-host regardless
+// of -b, since permanent storage only exists there.
 func resolveUploadConfig(f *Flags) (uploadConfig, error) {
-	if f.Permanent {
-		return uploadConfig{}, fmt.Errorf("-p/--permanent needs the self-hosted wcp-host backend, not deployed yet")
-	}
 	if f.KeyLen < 12 || f.KeyLen > 64 {
 		return uploadConfig{}, fmt.Errorf("--key-len must be a whole number from 12 to 64 (default 12)")
+	}
+
+	effBackend := f.Backend
+	wcpMode := "temp"
+	if f.Permanent {
+		effBackend = code.WcpHost
+		wcpMode = "permanent"
 	}
 
 	lbTime, err := litterboxTimeBucket(f.LBHours)
@@ -58,11 +68,17 @@ func resolveUploadConfig(f *Flags) (uploadConfig, error) {
 		encrypt = true
 	case storedKey != "":
 		encrypt = true
-	case f.Backend == code.Litterbox:
+	case effBackend == code.Litterbox:
 		encrypt = false
 	}
 
-	return uploadConfig{storedKey: storedKey, encrypt: encrypt, lbTime: lbTime}, nil
+	return uploadConfig{
+		storedKey: storedKey,
+		encrypt:   encrypt,
+		lbTime:    lbTime,
+		backend:   effBackend,
+		wcpMode:   wcpMode,
+	}, nil
 }
 
 // uploadText uploads plain text (used by the text-argument path, stdin,
@@ -128,6 +144,51 @@ func uploadStdin(f *Flags, data io.Reader) int {
 	return 0
 }
 
+// pushClipboardToWcpHostBuffer reads the local clipboard and uploads
+// it to the configured wcp-host server's single buffer slot — wcpc's
+// behavior. Reuses the normal encrypt/key pipeline (so it still
+// respects a stored key the same way any other upload does), only
+// overriding the backend/mode to always be wcp-host's buffer,
+// regardless of -b/-p.
+func pushClipboardToWcpHostBuffer(f *Flags) int {
+	text, err := clipboard.Paste()
+	if err != nil || text == "" {
+		printError(fmt.Sprintf("wcpc found no clipboard tool; install %s", clipboard.Hint()))
+		return 1
+	}
+
+	cfg, err := resolveUploadConfig(f)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	cfg.backend = code.WcpHost
+	cfg.wcpMode = "buffer"
+
+	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
+		file, err := os.Open(candidate)
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		defer file.Close()
+		name := filepath.Base(candidate)
+		_, exitCode := runUploadWithConfig(f, cfg, file, name, name)
+		if exitCode != 0 {
+			return exitCode
+		}
+	} else {
+		reader := strings.NewReader(text)
+		_, exitCode := runUploadWithConfig(f, cfg, reader, "paste.txt", "")
+		if exitCode != 0 {
+			return exitCode
+		}
+	}
+
+	printInfo("pushed to buffer")
+	return 0
+}
+
 // Helpers
 
 func runUpload(f *Flags, data io.Reader, uploadFilename, wcpName string) (string, int) {
@@ -177,27 +238,70 @@ func runUploadWithConfig(f *Flags, cfg uploadConfig, data io.Reader, uploadFilen
 	ctx, cancel := context.WithTimeout(context.Background(), backend.UploadMaxTime)
 	defer cancel()
 
-	opts := backend.Options{Backend: f.Backend, Host: f.Host, LitterboxTTL: cfg.lbTime}
+	if cfg.backend == code.WcpHost {
+		return uploadToWcpHost(f, cfg, ctx, body, uploadFilename, emitKey)
+	}
+
+	opts := backend.Options{Backend: cfg.backend, Host: f.Host, LitterboxTTL: cfg.lbTime}
 	idFull, err := backend.Upload(ctx, opts, uploadFilename, bytes.NewReader(body))
 	if err != nil {
 		printError(err.Error())
 		return "", 1
 	}
 
-	return emitResult(f, idFull, emitKey), 0
+	return emitResult(f, cfg.backend, idFull, emitKey), 0
+}
+
+// uploadToWcpHost sends body to the configured wcp-host server under
+// cfg.wcpMode ("permanent"/"temp"), needing a stored username — there's
+// no anonymous upload path for wcp-host.
+func uploadToWcpHost(
+	f *Flags, cfg uploadConfig, ctx context.Context, body []byte,
+	uploadFilename, emitKey string,
+) (string, int) {
+	host, err := resolveWcpHost(f)
+	if err != nil {
+		printError(err.Error())
+		return "", 1
+	}
+	user, err := requireStoredUser()
+	if err != nil {
+		printError(err.Error())
+		return "", 1
+	}
+
+	assigned, err := backend.UploadWcpHost(
+		ctx, host, user, cfg.wcpMode, uploadFilename, bytes.NewReader(body),
+	)
+	if err != nil {
+		printError(err.Error())
+		return "", 1
+	}
+
+	// A buffer push has no code worth printing or copying — doing so
+	// would immediately clobber the very clipboard content wcpc just
+	// read, with the "code" string. The caller prints its own
+	// confirmation instead.
+	if cfg.wcpMode == "buffer" {
+		return "", 0
+	}
+
+	return emitWcpHostResult(f, host, user, assigned, emitKey), 0
 }
 
 // emitResult builds the printed line (short code, CODE-KEY, or a full
 // URL under -l) and copies the part the user would paste to the
-// clipboard, matching emit_result/maybe_copy.
-func emitResult(f *Flags, idFull, key string) string {
-	shortCode := code.EncodeID(idFull, f.Backend)
+// clipboard, matching emit_result/maybe_copy. Catbox/litterbox only —
+// see emitWcpHostResult for wcp-host, whose codes need no per-backend
+// extension encoding and whose "link" is a different URL shape.
+func emitResult(f *Flags, uploadBackend code.Backend, idFull, key string) string {
+	shortCode := code.EncodeID(idFull, uploadBackend)
 
 	var out string
 	if f.Link {
 		host := f.Host
 		if host == "" {
-			host = backend.FetchHost(f.Backend)
+			host = backend.FetchHost(uploadBackend)
 		}
 		out = strings.TrimSuffix(host, "/") + "/" + idFull
 		maybeCopy(f, out)
@@ -211,6 +315,26 @@ func emitResult(f *Flags, idFull, key string) string {
 		out = shortCode + "-" + key
 	} else {
 		out = shortCode
+	}
+	maybeCopy(f, out)
+	return out
+}
+
+// emitWcpHostResult builds the printed line for a wcp-host upload.
+// The printed code is always "<user>/<code>" (not a bare code) so
+// whoever it's handed to — on the CLI or the web page — can retrieve
+// it without first having to know whose account it landed in.
+func emitWcpHostResult(f *Flags, host, user, assignedCode, key string) string {
+	addressed := user + "/" + assignedCode
+
+	var out string
+	if f.Link {
+		out = strings.TrimSuffix(host, "/") + "/" + addressed
+	} else {
+		out = addressed
+	}
+	if key != "" {
+		out += "-" + key
 	}
 	maybeCopy(f, out)
 	return out

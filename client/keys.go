@@ -1,16 +1,19 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
+	"wcp/utils/backend"
 	"wcp/utils/config"
 	"wcp/utils/rtlog"
 )
 
 // verbTargets lists the identity/state nouns `wcp get/set/clear` accept.
 var verbTargets = map[string]bool{
-	"key": true, "user": true, "crid": true, "hotkey": true, "download-path": true,
+	"key": true, "user": true, "crid": true, "hotkey": true,
+	"download-path": true, "host": true,
 }
 
 // isVerbCommand reports whether args looks like `wcp get|set|clear
@@ -48,6 +51,8 @@ func runVerb(args []string) int {
 		return rtlog.Track(entryPoint(), cmd, args, func() int { return runCridVerb(verb, rest) })
 	case "hotkey":
 		return rtlog.Track(entryPoint(), cmd, args, func() int { return runHotkeyVerb(verb, rest) })
+	case "host":
+		return rtlog.Track(entryPoint(), cmd, args, func() int { return runHostVerb(verb, rest) })
 	default:
 		return rtlog.Track(entryPoint(), cmd, args, func() int { return runDownloadPathVerb(verb, rest) })
 	}
@@ -184,23 +189,47 @@ func doClearKey() int {
 	return 0
 }
 
-// doSetUser stores username locally after validating its charset.
-//
-// TODO(server): the design calls for a round trip to the self-hosted
-// backend first ("does this user exist? if not, add it with swcp
-// add-user first") — not wired up yet since the server doesn't exist.
-// Stores locally in the meantime and says so, so this isn't silently
-// weaker than documented.
+// doSetUser validates username's charset, then — if a wcp-host
+// endpoint is configured — round-trips to confirm the server actually
+// knows this user ("add it with swcp add-user first" otherwise)
+// before storing it locally. With no host configured yet, stores
+// locally anyway and says so, rather than hard-blocking identity setup
+// on a server that may not exist yet.
 func doSetUser(username string) int {
 	if err := config.ValidateUsername(username); err != nil {
 		printError(err.Error())
 		return 1
 	}
+
+	host, err := config.ReadStoredHost()
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if host == "" {
+		printWarn("no wcp-host endpoint configured (wcp set host <url>) — storing without checking")
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
+		defer cancel()
+		exists, err := backend.WcpHostUserExists(ctx, host, username)
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		if !exists {
+			printError(fmt.Sprintf(
+				"%q is not provisioned on %s — add it there first (swcp add-user %s)",
+				username, host, username,
+			))
+			return 1
+		}
+	}
+
 	if err := config.WriteStoredUser(username); err != nil {
 		printError(err.Error())
 		return 1
 	}
-	printInfo("user stored (not yet verified against a server — none deployed)")
+	printInfo("user stored")
 	return 0
 }
 

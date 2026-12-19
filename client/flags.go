@@ -31,6 +31,7 @@ type Flags struct {
 	ClearBuffer  bool
 	Full         bool
 	Update       bool
+	Uninstall    bool
 	NoStoredKey  bool
 	Permanent    bool
 	DownloadDir  string
@@ -38,7 +39,8 @@ type Flags struct {
 	Args         []string
 }
 
-const usageText = `wcp — upload a file, some text, or stdin; get back a short code.
+const usageText = `wcp — web-based sharing of files, text, and stdin via a short code;
+also works as a clipboard across machines (wcpc/wcpp/wcpv).
 
 Usage:
   wcp <file>                     upload a file
@@ -48,14 +50,17 @@ Usage:
   wcp <code>                     retrieve; falls back to uploading on a miss
   wcp . <code|url>               retrieve; errors on a miss
   wcp <code|url> -o <file>       retrieve and save under a chosen name
+  wcp <user>/<code>              retrieve a wcp-host code someone else holds
+  wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
 
 Options:
-  -b, --backend <name>   catbox (default) or litterbox; -b c / -b l also work
+  -b, --backend <name>   catbox (default), litterbox, or wcphost (-b w);
+                         -b c / -b l also work
       --host <url>       override the backend endpoint, or the fetch host
   -t, --time <hours>     litterbox expiry, rounds up to 1/12/24/72 (default 1)
   -e, --encrypt          force client-side encryption
   -u, --plain            force no encryption
-  -p, --permanent        store permanently (needs the self-hosted backend)
+  -p, --permanent        store permanently on the self-hosted backend
   -c, --copy             copy the code even when output is redirected
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
@@ -66,8 +71,9 @@ Options:
   -s, --send             upload the accumulated buffer and clear it
       --clear            empty the buffer without uploading
       --full             with -a, show the whole buffer, not head and tail
-      --update           copy this repo's wcp over the installed one on PATH
-                         run from the repo, e.g. ./wcp --update, after a pull
+      --update           self-update to the latest release; from a repo
+                         clone (./wcp --update), copies this build instead
+      --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
   -v, --paste            upload the clipboard contents (takes no arguments)
   -z, --no-stored-key    ignore the stored key for this run
   -d, --download-dir <dir>  save a retrieved file here instead of the
@@ -80,9 +86,13 @@ Identity (no flags of their own):
   wcp set key [key]      store a key (20+ chars); with no value, generate one
   wcp get key            print the stored key
   wcp clear key          forget the stored key
-  wcp set user <name>    store a username (for the self-hosted backend)
+  wcp set user <name>    store a username, checked against the configured
+                         wcp-host server if one is set (swcp add-user first)
   wcp get user           print the stored username
   wcp clear user         forget the stored username
+  wcp set host <url>     store the wcp-host server to talk to
+  wcp get host           print the stored host
+  wcp clear host         forget the stored host
   wcp set crid <value>   store a <username>-<key> pair in one call
   wcp get crid           print username and key as <username>-<key>
   wcp clear crid         forget both username and key
@@ -91,8 +101,8 @@ Identity (no flags of their own):
   wcp clear download-path       forget it, back to the default
   wcp set hotkey copy|paste on [combo]   enable a global hotkey (default
                          ctrl+alt+c for copy, ctrl+alt+v for paste); copy
-                         uploads the clipboard, paste needs a self-hosted
-                         backend
+                         uploads the clipboard, paste pulls the wcp-host
+                         buffer slot
   wcp set hotkey copy|paste off          disable it
   wcp get hotkey         print both actions' on/off state and combo
   wcp clear hotkey       reset both combos to their defaults
@@ -207,6 +217,8 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.Full = true
 		case "--update":
 			f.Update = true
+		case "--uninstall":
+			f.Uninstall = true
 		case "--hotkey-daemon":
 			// Internal: launched by the hotkey daemon's own autostart
 			// entry/process spawn, not a user-facing flag (not in Usage).
@@ -244,6 +256,8 @@ func normalizeBackend(v string) code.Backend {
 		return code.Catbox
 	case "l", "litterbox":
 		return code.Litterbox
+	case "w", "wcphost", "wcp-host":
+		return code.WcpHost
 	default:
 		return code.Backend(v)
 	}

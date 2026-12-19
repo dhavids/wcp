@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 )
 
-// doUpdate copies this binary over the one already on PATH, matching
-// run_update's three guard rails: refuse if nothing is installed yet,
-// refuse if this is already the installed copy, and skip the copy
-// (without error) if the two are byte-identical.
+// doUpdate has two shapes. Run from a local repo clone (the dev
+// workflow: cd wcp-repo && git pull && ./wcp --update), it copies
+// this just-built binary over the installed one. Run as the
+// installed binary itself — the normal end-user case, with no repo
+// in sight — it self-updates from the latest GitHub release instead,
+// the same shape install.sh/install.ps1 use.
 func doUpdate() int {
 	srcPath, err := resolvedExecutable()
 	if err != nil {
@@ -31,9 +33,7 @@ func doUpdate() int {
 	}
 
 	if installedReal == srcPath {
-		printError("already running the installed copy — run --update from the repo")
-		printError("example: cd /path/to/wcp-repo && ./wcp --update")
-		return 1
+		return selfUpdateFromRelease(installedReal)
 	}
 
 	same, err := filesEqual(srcPath, installedReal)
@@ -50,6 +50,7 @@ func doUpdate() int {
 		printError(err.Error())
 		return 1
 	}
+	refreshAliases(filepath.Dir(installedReal))
 	printInfo("updated: " + installedReal)
 	return 0
 }
