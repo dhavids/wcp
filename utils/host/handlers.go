@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,6 +16,10 @@ import (
 
 // maxUploadBytes is wcp-host's per-upload cap (750MB).
 const maxUploadBytes = 750 << 20
+
+// maxInviteBytes caps an encrypted join bundle, which holds a few short
+// strings.
+const maxInviteBytes = 64 << 10
 
 // api wires the index.Store and the data directory the handlers need
 // to reach blob storage and server-wide config alongside it.
@@ -38,6 +43,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{user}/exists", a.handleExists)
 	mux.HandleFunc("GET /{user}/buffer", a.handleBuffer)
 	mux.HandleFunc("GET /{user}/check", a.handleCheck)
+	mux.HandleFunc("POST /{user}/invite", a.handleInvite)
+	mux.HandleFunc("GET /{user}/join/{code}", a.handleJoin)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
 }
 
@@ -148,6 +155,44 @@ func (a *api) addEntry(user, mode string, entry index.Entry) (string, error) {
 	default:
 		return "", fmt.Errorf("server: unknown mode %q", mode)
 	}
+}
+
+// handleInvite stores the request body (an encrypted join bundle) as
+// the user's one live invite and replies with its join code.
+func (a *api) handleInvite(w http.ResponseWriter, r *http.Request) {
+	user := r.PathValue("user")
+	if !a.authorized(w, r, user) {
+		return
+	}
+	bundle, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInviteBytes))
+	if err != nil {
+		http.Error(w, "server: invite too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	code, err := a.store.InviteSet(user, bundle, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Write([]byte(code))
+}
+
+// handleJoin hands out a join bundle once. It needs no token: the
+// joining device has none yet, and the bundle is encrypted with a key
+// only the join line carries.
+func (a *api) handleJoin(w http.ResponseWriter, r *http.Request) {
+	user, code := r.PathValue("user"), r.PathValue("code")
+	bundle, ok, err := a.store.InviteTake(user, code, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "server: no such join code", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Write(bundle)
 }
 
 // handleExists backs `wcp set user`'s round-trip check: 200 when the

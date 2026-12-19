@@ -157,14 +157,23 @@ func runCridVerb(verb string, rest []string) int {
 	}
 }
 
+// newStoredKey generates a key in the stored-key format: a leading "A"
+// then random characters, MinStoredKeyLen long.
+func newStoredKey() (string, error) {
+	rest, err := config.GenKey(config.MinStoredKeyLen - 1)
+	if err != nil {
+		return "", err
+	}
+	return "A" + rest, nil
+}
+
 func doSetKey(value string) int {
 	if value == "" {
-		rest, err := config.GenKey(config.MinStoredKeyLen - 1)
+		key, err := newStoredKey()
 		if err != nil {
 			printError(err.Error())
 			return 1
 		}
-		key := "A" + rest
 		if err := config.WriteStoredKey(key); err != nil {
 			printError(err.Error())
 			return 1

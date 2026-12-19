@@ -79,6 +79,45 @@ func RetrieveWcpHost(
 	return getWcpHost(ctx, url, token)
 }
 
+// CreateInvite stores bundle as user's one live invite on host and
+// returns its join code.
+func CreateInvite(
+	ctx context.Context, host, user, token string, bundle []byte,
+) (string, error) {
+	url := strings.TrimSuffix(host, "/") + "/" + user + "/invite"
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, url, bytes.NewReader(bundle),
+	)
+	if err != nil {
+		return "", fmt.Errorf("backend: %w", err)
+	}
+	setToken(req, token)
+
+	resp, err := client(RetrieveMaxTime).Do(req)
+	if err != nil {
+		return "", fmt.Errorf("backend: wcp-host invite request: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("backend: reading wcp-host invite reply: %w", err)
+	}
+	reply := strings.TrimSpace(string(raw))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf(
+			"backend: wcp-host invite failed (%d): %s", resp.StatusCode, reply,
+		)
+	}
+	return reply, nil
+}
+
+// TakeInvite fetches the join bundle behind code, which the server then
+// deletes. ErrNotFound means the code was used, replaced or expired.
+func TakeInvite(ctx context.Context, host, user, code string) ([]byte, error) {
+	url := strings.TrimSuffix(host, "/") + "/" + user + "/join/" + code
+	return getWcpHost(ctx, url, "")
+}
+
 // RetrieveWcpHostBuffer fetches user's single buffer slot from
 // host — `wcpp`/`wcpv`'s no-code retrieval.
 func RetrieveWcpHostBuffer(

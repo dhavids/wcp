@@ -51,6 +51,10 @@ Usage:
   wcp <code|url> -o <file>       retrieve and save under a chosen name
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
   wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
+  wcp serve [--install|--uninstall]   host a server on this machine's tailnet IP
+  wcp add <user> [--login]       on the server: create a user, print a join line
+  wcp join <line>                sign this device in with a join line
+  wcp invite                     print a join line for another of your devices
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one

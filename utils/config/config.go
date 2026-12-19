@@ -545,12 +545,22 @@ func xdgConfigHome() string {
 	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
 		return v
 	}
-	return filepath.Join(os.Getenv("HOME"), ".config")
+	return filepath.Join(homeDir(), ".config")
 }
 
 func xdgCacheHome() string {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return v
 	}
-	return filepath.Join(os.Getenv("HOME"), ".cache")
+	return filepath.Join(homeDir(), ".cache")
+}
+
+// homeDir returns the user's home folder; Windows often has no $HOME,
+// and os.UserHomeDir reads %USERPROFILE% there.
+func homeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return os.Getenv("HOME")
+	}
+	return home
 }
