@@ -74,6 +74,12 @@ func HostPath() string {
 	return filepath.Join(xdgConfigHome(), "wcp", "host")
 }
 
+// TokenPath returns the stored wcp-host access token file path,
+// honoring $XDG_CONFIG_HOME.
+func TokenPath() string {
+	return filepath.Join(xdgConfigHome(), "wcp", "token")
+}
+
 // DefaultDownloadDir returns the platform's own Downloads folder
 // (checked under $HOME/Downloads and $HOME/downloads, which covers
 // Linux, macOS, and Windows' %USERPROFILE%\Downloads alike) if it
@@ -114,7 +120,9 @@ func ReadStoredKey() (string, error) {
 // first "-A", unambiguous even if the username contains a dash.
 func WriteStoredKey(key string) error {
 	if len(key) < MinStoredKeyLen {
-		return fmt.Errorf("config: a stored key needs at least %d characters", MinStoredKeyLen)
+		return fmt.Errorf(
+			"config: a stored key needs at least %d characters", MinStoredKeyLen,
+		)
 	}
 	if !isAlnum(key) {
 		return errors.New("config: a stored key may only contain letters and digits")
@@ -223,7 +231,8 @@ func ValidateUsername(username string) error {
 		isLower := r >= 'a' && r <= 'z'
 		isDigit := r >= '0' && r <= '9'
 		if !isLower && !isDigit && r != '_' {
-			return errors.New("config: a username may only contain lowercase letters, digits, and underscores")
+			return errors.New("config: a username may only contain lowercase " +
+				"letters, digits, and underscores")
 		}
 	}
 	return nil
@@ -383,6 +392,44 @@ func DeleteStoredHost() error {
 		return nil
 	}
 	return err
+}
+
+// ReadStoredToken returns the stored wcp-host access token, or "" if
+// none is set.
+func ReadStoredToken() (string, error) {
+	data, err := os.ReadFile(TokenPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("config: reading stored token: %w", err)
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// WriteStoredToken stores token, readable by this user only.
+func WriteStoredToken(token string) error {
+	path := TokenPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
+		return fmt.Errorf("config: writing stored token: %w", err)
+	}
+	return nil
+}
+
+// DeleteStoredToken removes the stored access token, reporting
+// whether one existed.
+func DeleteStoredToken() (bool, error) {
+	err := os.Remove(TokenPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("config: removing stored token: %w", err)
+	}
+	return true, nil
 }
 
 // GenKey returns a random key of length n drawn from [A-Za-z0-9], using

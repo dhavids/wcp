@@ -16,10 +16,12 @@ func sandbox(t *testing.T) {
 
 func TestKeyPathsHonorXDG(t *testing.T) {
 	sandbox(t)
-	if got, want := KeyPath(), filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "wcp", "key"); got != want {
+	want := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "wcp", "key")
+	if got := KeyPath(); got != want {
 		t.Errorf("KeyPath() = %q, want %q", got, want)
 	}
-	if got, want := BufferPath(), filepath.Join(os.Getenv("XDG_CACHE_HOME"), "wcp", "buffer"); got != want {
+	want = filepath.Join(os.Getenv("XDG_CACHE_HOME"), "wcp", "buffer")
+	if got := BufferPath(); got != want {
 		t.Errorf("BufferPath() = %q, want %q", got, want)
 	}
 }

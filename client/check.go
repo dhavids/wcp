@@ -41,7 +41,7 @@ func runCheck(args []string) int {
 		printError("no wcp-host endpoint configured — run wcp set host <url> first")
 		return 1
 	}
-	user, err := requireStoredUser()
+	user, token, err := requireStoredLogin()
 	if err != nil {
 		printError(err.Error())
 		return 1
@@ -49,7 +49,7 @@ func runCheck(args []string) int {
 
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
-	rows, err := backend.CheckWcpHost(ctx, host, user, kind, mode, from, to)
+	rows, err := backend.CheckWcpHost(ctx, host, user, token, kind, mode, from, to)
 	if err != nil {
 		printError(err.Error())
 		return 1
@@ -88,7 +88,9 @@ func checkMode(rest []string) (mode string, from, to int, err error) {
 		return "all", 0, 0, nil
 	case "range":
 		if len(rest) != 2 {
-			return "", 0, 0, fmt.Errorf("check range needs one <from>-<to> argument, e.g. 2-10")
+			return "", 0, 0, fmt.Errorf(
+				"check range needs one <from>-<to> argument, e.g. 2-10",
+			)
 		}
 		from, to, err := parseRange(rest[1])
 		if err != nil {
@@ -96,7 +98,9 @@ func checkMode(rest []string) (mode string, from, to int, err error) {
 		}
 		return "range", from, to, nil
 	default:
-		return "", 0, 0, fmt.Errorf("unknown check option %q (want 'all' or 'range')", rest[0])
+		return "", 0, 0, fmt.Errorf(
+			"unknown check option %q (want 'all' or 'range')", rest[0],
+		)
 	}
 }
 
@@ -125,6 +129,8 @@ func printCheckRows(rows []backend.WcpHostCheckRow) {
 		if name == "" {
 			name = "text"
 		}
-		fmt.Printf("%s\t%s\t%s\n", row.Code, name, row.UploadedAt.Format("2006-01-02 15:04:05"))
+		fmt.Printf(
+			"%s\t%s\t%s\n", row.Code, name, row.UploadedAt.Format("2006-01-02 15:04:05"),
+		)
 	}
 }

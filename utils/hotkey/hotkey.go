@@ -59,7 +59,9 @@ func ParseCombo(s string) (Combo, error) {
 		}
 	}
 	if len(key) != 1 || !isAlnumByte(key[0]) {
-		return Combo{}, fmt.Errorf("hotkey: the key in %q must be exactly one letter or digit", s)
+		return Combo{}, fmt.Errorf(
+			"hotkey: the key in %q must be exactly one letter or digit", s,
+		)
 	}
 	c.Key = key
 	return c, nil

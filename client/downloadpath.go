@@ -60,7 +60,8 @@ func doClearDownloadPath() int {
 		printError(err.Error())
 		return 1
 	}
-	printInfo("download path cleared, back to the default (" + config.DefaultDownloadDir() + ")")
+	printInfo("download path cleared, back to the default (" +
+		config.DefaultDownloadDir() + ")")
 	return 0
 }
 

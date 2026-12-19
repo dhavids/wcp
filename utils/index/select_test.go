@@ -39,10 +39,14 @@ func TestSelectDefaultCondensesAboveThreshold(t *testing.T) {
 
 	first, middle, last := got[:3], got[3:6], got[6:9]
 	if first[0].Code != entries[0].Code {
-		t.Fatalf("expected first group to start at the oldest entry, got %v", codesOf(first))
+		t.Fatalf(
+			"expected first group to start at the oldest entry, got %v", codesOf(first),
+		)
 	}
 	if last[2].Code != entries[len(entries)-1].Code {
-		t.Fatalf("expected the last group to end at the newest entry, got %v", codesOf(last))
+		t.Fatalf(
+			"expected the last group to end at the newest entry, got %v", codesOf(last),
+		)
 	}
 
 	seen := map[string]bool{}

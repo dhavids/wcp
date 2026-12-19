@@ -25,6 +25,9 @@ func mockWcpHost(t *testing.T) *httptest.Server {
 		if r.FormValue("user") != "alice" {
 			t.Errorf("user field = %q, want alice", r.FormValue("user"))
 		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok" {
+			t.Errorf("Authorization = %q, want Bearer tok", got)
+		}
 		file, _, err := r.FormFile("data")
 		if err != nil {
 			t.Fatalf("FormFile: %v", err)
@@ -33,8 +36,9 @@ func mockWcpHost(t *testing.T) *httptest.Server {
 		fmt.Fprint(w, "P0")
 	})
 	mux.HandleFunc("GET /{user}/exists", func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("user") != "alice" {
-			http.Error(w, "unknown user", http.StatusNotFound)
+		authed := r.Header.Get("Authorization") == "Bearer tok"
+		if r.PathValue("user") != "alice" || !authed {
+			http.Error(w, "unknown user or bad token", http.StatusUnauthorized)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
@@ -44,7 +48,9 @@ func mockWcpHost(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("GET /{user}/check", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `[{"code":"P0","filename":"a.txt","uploaded_at":"2026-01-01T00:00:00Z"}]`)
+		fmt.Fprint(
+			w, `[{"code":"P0","filename":"a.txt","uploaded_at":"2026-01-01T00:00:00Z"}]`,
+		)
 	})
 	mux.HandleFunc("GET /{user}/{code}", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("code") != "P0" {
@@ -64,7 +70,7 @@ func TestUploadWcpHost(t *testing.T) {
 
 	reader := strings.NewReader("hello")
 	code, err := UploadWcpHost(
-		context.Background(), srv.URL, "alice", "permanent", "a.txt", reader,
+		context.Background(), srv.URL, "alice", "tok", "permanent", "a.txt", reader,
 	)
 	if err != nil {
 		t.Fatalf("UploadWcpHost: %v", err)
@@ -77,7 +83,7 @@ func TestUploadWcpHost(t *testing.T) {
 func TestRetrieveWcpHost(t *testing.T) {
 	srv := mockWcpHost(t)
 
-	body, err := RetrieveWcpHost(context.Background(), srv.URL, "alice", "P0")
+	body, err := RetrieveWcpHost(context.Background(), srv.URL, "alice", "tok", "P0")
 	if err != nil {
 		t.Fatalf("RetrieveWcpHost: %v", err)
 	}
@@ -85,7 +91,8 @@ func TestRetrieveWcpHost(t *testing.T) {
 		t.Errorf("RetrieveWcpHost() = %q, want hello", body)
 	}
 
-	if _, err := RetrieveWcpHost(context.Background(), srv.URL, "alice", "P99"); err == nil {
+	_, err = RetrieveWcpHost(context.Background(), srv.URL, "alice", "", "P99")
+	if err == nil {
 		t.Error("expected an error for an unassigned code")
 	}
 }
@@ -93,7 +100,7 @@ func TestRetrieveWcpHost(t *testing.T) {
 func TestRetrieveWcpHostBuffer(t *testing.T) {
 	srv := mockWcpHost(t)
 
-	body, err := RetrieveWcpHostBuffer(context.Background(), srv.URL, "alice")
+	body, err := RetrieveWcpHostBuffer(context.Background(), srv.URL, "alice", "tok")
 	if err != nil {
 		t.Fatalf("RetrieveWcpHostBuffer: %v", err)
 	}
@@ -105,7 +112,7 @@ func TestRetrieveWcpHostBuffer(t *testing.T) {
 func TestWcpHostUserExists(t *testing.T) {
 	srv := mockWcpHost(t)
 
-	ok, err := WcpHostUserExists(context.Background(), srv.URL, "alice")
+	ok, err := WcpHostUserExists(context.Background(), srv.URL, "alice", "tok")
 	if err != nil {
 		t.Fatalf("WcpHostUserExists: %v", err)
 	}
@@ -113,12 +120,20 @@ func TestWcpHostUserExists(t *testing.T) {
 		t.Error("expected alice to exist")
 	}
 
-	ok, err = WcpHostUserExists(context.Background(), srv.URL, "bob")
+	ok, err = WcpHostUserExists(context.Background(), srv.URL, "bob", "tok")
 	if err != nil {
 		t.Fatalf("WcpHostUserExists: %v", err)
 	}
 	if ok {
 		t.Error("expected bob not to exist")
+	}
+
+	ok, err = WcpHostUserExists(context.Background(), srv.URL, "alice", "wrong")
+	if err != nil {
+		t.Fatalf("WcpHostUserExists: %v", err)
+	}
+	if ok {
+		t.Error("expected a wrong token to be rejected")
 	}
 }
 
@@ -126,7 +141,7 @@ func TestCheckWcpHost(t *testing.T) {
 	srv := mockWcpHost(t)
 
 	rows, err := CheckWcpHost(
-		context.Background(), srv.URL, "alice", "perm", "default", 0, 0,
+		context.Background(), srv.URL, "alice", "tok", "perm", "default", 0, 0,
 	)
 	if err != nil {
 		t.Fatalf("CheckWcpHost: %v", err)
@@ -147,7 +162,9 @@ func TestCheckWcpHostParsesEmptyList(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	rows, err := CheckWcpHost(context.Background(), srv.URL, "alice", "temp", "all", 0, 0)
+	rows, err := CheckWcpHost(
+		context.Background(), srv.URL, "alice", "tok", "temp", "all", 0, 0,
+	)
 	if err != nil {
 		t.Fatalf("CheckWcpHost: %v", err)
 	}

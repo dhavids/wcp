@@ -86,13 +86,13 @@ step_install_req() {
 }
 
 step_generate() {
-    local server_bin="$SCRIPT_DIR/server"
-    if [ ! -x "$server_bin" ]; then
-        if command -v server &> /dev/null; then
-            server_bin="server"
+    local server_bin="$SCRIPT_DIR/wcp-server"
+    if [ ! -f "$server_bin" ] || [ ! -x "$server_bin" ]; then
+        if command -v wcp-server &> /dev/null; then
+            server_bin="wcp-server"
         else
             print_error "no server binary found -- build it first:"
-            print_error "  go build -o server ./server"
+            print_error "  go build -o wcp-server ./server"
             exit 1
         fi
     fi

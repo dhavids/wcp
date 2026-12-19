@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -51,6 +52,11 @@ func (a *api) routes(mux *http.ServeMux) {
 func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			http.Error(w, "server: upload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "server: parsing upload: "+err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -61,8 +67,7 @@ func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !a.store.HasUser(user) {
-		http.Error(w, "server: unknown user", http.StatusNotFound)
+	if !a.authorized(w, r, user) {
 		return
 	}
 
@@ -148,12 +153,10 @@ func (a *api) addEntry(user, mode string, entry index.Entry) (string, error) {
 	}
 }
 
-// handleExists backs `wcp set user`'s round-trip check — 200 if the
-// user has been provisioned (`swcp add-user`), 404 otherwise. Never
-// touches blob content or any index file.
+// handleExists backs `wcp set user`'s round-trip check: 200 when the
+// user exists and the request carries their token, 401 otherwise.
 func (a *api) handleExists(w http.ResponseWriter, r *http.Request) {
-	if !a.store.HasUser(r.PathValue("user")) {
-		http.Error(w, "server: unknown user", http.StatusNotFound)
+	if !a.authorized(w, r, r.PathValue("user")) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -162,7 +165,11 @@ func (a *api) handleExists(w http.ResponseWriter, r *http.Request) {
 // handleBuffer serves user's single buffer slot — `wcpp`/`wcpv`'s
 // no-code retrieval.
 func (a *api) handleBuffer(w http.ResponseWriter, r *http.Request) {
-	entry, ok, err := a.store.BufferGet(r.PathValue("user"))
+	user := r.PathValue("user")
+	if !a.authorized(w, r, user) {
+		return
+	}
+	entry, ok, err := a.store.BufferGet(user)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -176,9 +183,13 @@ func (a *api) handleBuffer(w http.ResponseWriter, r *http.Request) {
 
 // handleRetrieve serves a permanent or temporary upload by its full
 // code — a flat lookup, dispatched on the code's leading letter, with
-// no slot-math re-derivation for a "T" code.
+// no slot-math re-derivation for a "T" code. Only "W" codes are
+// public; the rest need the owner's token.
 func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 	user, code := r.PathValue("user"), r.PathValue("code")
+	if !strings.HasPrefix(code, "W") && !a.authorized(w, r, user) {
+		return
+	}
 
 	entry, ok, err := a.lookup(user, code)
 	if err != nil {
@@ -197,6 +208,9 @@ func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 // backing `wcp check`/`check all`/`check range`.
 func (a *api) handleCheck(w http.ResponseWriter, r *http.Request) {
 	user := r.PathValue("user")
+	if !a.authorized(w, r, user) {
+		return
+	}
 	q := r.URL.Query()
 
 	list, err := a.listFor(user, q.Get("kind"))
@@ -238,6 +252,17 @@ func writeCheckList(w http.ResponseWriter, list []index.CodeEntry) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(rows)
+}
+
+// authorized reports whether r carries user's token as
+// "Authorization: Bearer <token>", replying 401 when it doesn't.
+func (a *api) authorized(w http.ResponseWriter, r *http.Request, user string) bool {
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if a.store.CheckToken(user, token) {
+		return true
+	}
+	http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
+	return false
 }
 
 func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {
@@ -304,7 +329,9 @@ func selectRangeFromQuery(
 // (those are plain ok=false, not an error).
 func httpStatus(err error) int {
 	msg := err.Error()
-	if strings.Contains(msg, "unknown mode") || strings.Contains(msg, "unknown check kind") {
+	badInput := strings.Contains(msg, "unknown mode") ||
+		strings.Contains(msg, "unknown check kind")
+	if badInput {
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError

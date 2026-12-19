@@ -56,7 +56,7 @@ sudo bash setup.sh --mode docker --network domain
 ```
 
 `--only`/`--skip`/`--start` (step names: `install-req`, `generate`)
-resume a run that failed partway through. Calling `./server --setup`
+resume a run that failed partway through. Calling `./wcp-server --setup`
 directly still works exactly as before for anyone who'd rather skip
 the dependency step and do it by hand — see `server --help`'s
 `--setup` section below for every flag that reaches it either way.
@@ -91,8 +91,16 @@ subcommands, whether that means a direct call (bare metal) or a
 `docker exec` (Docker):
 
 ```
-swcp --add-user <name>
+swcp --add-user <name>      # prints the user's access token
+swcp --new-token <name>     # replaces a lost or leaked token
 swcp --set-retention 24h
+```
+
+Every request except fetching a `W` share code needs the user's
+token. Hand it to the user once; on each of their machines:
+
+```
+wcp set host <url> && wcp set user <name> && wcp set token <token>
 ```
 
 ## 4. VPS wiring (public exposure, domain style only)
@@ -196,17 +204,18 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up                            # copy the link straight from this terminal
 tailscale ip -4                              # note this — VM 2/3 target it
 
-go build -o server ./server                  # or a release binary once one exists
+go build -o wcp-server ./server              # or a release binary once one exists
 sudo bash setup.sh --mode bare --network tailscale
 sudo cp ./wcp-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now wcp-server
 sudo cp ./swcp /usr/local/bin/swcp
-swcp --add-user alice
+swcp --add-user alice                        # note the token it prints
 
 curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash
 wcp set host http://<vm1-ts-ip>:8081
 wcp set user alice
+wcp set token <token>
 echo hello | wcp -p
 wcp <code>
 ```
@@ -220,6 +229,7 @@ curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash 
 
 wcp set host http://<vm1-ts-ip>:8081
 wcp set user alice
+wcp set token <token>
 echo hello | wcp -p
 wcp <code>
 ```
@@ -261,7 +271,12 @@ server serve
     	data directory (indexes + blobs) (default "/var/lib/wcp")
 
 server --add-user <name>
-    provision a new user's data directory
+    provision a new user and print their access token
+  -data-dir string
+    	data directory (indexes + blobs) (default "/var/lib/wcp")
+
+server --new-token <name>
+    replace a user's access token and print the new one
   -data-dir string
     	data directory (indexes + blobs) (default "/var/lib/wcp")
 

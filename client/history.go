@@ -48,7 +48,9 @@ func doGetHistory(rest []string) int {
 		if len(ts) >= 19 {
 			ts = ts[11:19]
 		}
-		fmt.Printf("  %-14s [%-6s]  done(%s)  %.2fs  @ %s\n", e.Cmd, e.Entry, status, e.DurS, ts)
+		fmt.Printf(
+			"  %-14s [%-6s]  done(%s)  %.2fs  @ %s\n", e.Cmd, e.Entry, status, e.DurS, ts,
+		)
 		if e.Argv != "" {
 			fmt.Printf("    argv: %s\n", e.Argv)
 		}

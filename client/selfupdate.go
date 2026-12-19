@@ -171,7 +171,9 @@ func verifyChecksum(assetPath, checksumsPath, asset string) error {
 	}
 	actual := hex.EncodeToString(h.Sum(nil))
 	if actual != expected {
-		return fmt.Errorf("checksum mismatch for %s (got %s, want %s)", asset, actual, expected)
+		return fmt.Errorf(
+			"checksum mismatch for %s (got %s, want %s)", asset, actual, expected,
+		)
 	}
 	return nil
 }

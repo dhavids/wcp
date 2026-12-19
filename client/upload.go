@@ -24,8 +24,8 @@ type uploadConfig struct {
 	encrypt   bool
 	lbTime    string
 	backend   code.Backend
-	// wcpMode is "permanent" or "temp" — only meaningful when backend
-	// is code.WcpHost.
+	// wcpMode is "permanent", "temp" or "web" — only meaningful when
+	// backend is code.WcpHost.
 	wcpMode string
 }
 
@@ -37,14 +37,25 @@ type uploadConfig struct {
 // of -b, since permanent storage only exists there.
 func resolveUploadConfig(f *Flags) (uploadConfig, error) {
 	if f.KeyLen < 12 || f.KeyLen > 64 {
-		return uploadConfig{}, fmt.Errorf("--key-len must be a whole number from 12 to 64 (default 12)")
+		return uploadConfig{}, fmt.Errorf(
+			"--key-len must be a whole number from 12 to 64 (default 12)",
+		)
 	}
 
 	effBackend := f.Backend
 	wcpMode := "temp"
+	if f.Permanent && f.Share {
+		return uploadConfig{}, fmt.Errorf("-p and -w can't be combined")
+	}
 	if f.Permanent {
 		effBackend = code.WcpHost
 		wcpMode = "permanent"
+	}
+	// A share is fetched by others, who never hold the stored key
+	if f.Share {
+		effBackend = code.WcpHost
+		wcpMode = "web"
+		f.NoStoredKey = true
 	}
 
 	lbTime, err := litterboxTimeBucket(f.LBHours)
@@ -107,7 +118,8 @@ func uploadFile(f *Flags, path string) int {
 	size := info.Size()
 	if cfg.encrypt && size > maxEncSize && !f.Force {
 		printError(fmt.Sprintf(
-			"%s is over the %s encrypted limit — pass -f to raise it to %s, or -p to upload as-is",
+			"%s is over the %s encrypted limit — pass -f to raise it to %s, "+
+				"or -p to upload as-is",
 			humanSize(int(size)), humanSize(maxEncSize), humanSize(maxForceSize)))
 		return 1
 	}
@@ -153,7 +165,9 @@ func uploadStdin(f *Flags, data io.Reader) int {
 func pushClipboardToWcpHostBuffer(f *Flags) int {
 	text, err := clipboard.Paste()
 	if err != nil || text == "" {
-		printError(fmt.Sprintf("wcpc found no clipboard tool; install %s", clipboard.Hint()))
+		printError(
+			fmt.Sprintf("wcpc found no clipboard tool; install %s", clipboard.Hint()),
+		)
 		return 1
 	}
 
@@ -200,7 +214,9 @@ func runUpload(f *Flags, data io.Reader, uploadFilename, wcpName string) (string
 	return runUploadWithConfig(f, cfg, data, uploadFilename, wcpName)
 }
 
-func runUploadWithConfig(f *Flags, cfg uploadConfig, data io.Reader, uploadFilename, wcpName string) (string, int) {
+func runUploadWithConfig(
+	f *Flags, cfg uploadConfig, data io.Reader, uploadFilename, wcpName string,
+) (string, int) {
 	raw, err := io.ReadAll(data)
 	if err != nil {
 		printError(err.Error())
@@ -264,14 +280,14 @@ func uploadToWcpHost(
 		printError(err.Error())
 		return "", 1
 	}
-	user, err := requireStoredUser()
+	user, token, err := requireStoredLogin()
 	if err != nil {
 		printError(err.Error())
 		return "", 1
 	}
 
 	assigned, err := backend.UploadWcpHost(
-		ctx, host, user, cfg.wcpMode, uploadFilename, bytes.NewReader(body),
+		ctx, host, user, token, cfg.wcpMode, uploadFilename, bytes.NewReader(body),
 	)
 	if err != nil {
 		printError(err.Error())
@@ -350,7 +366,9 @@ func maybeCopy(f *Flags, text string) {
 		return
 	}
 	if err := clipboard.Copy(text); err != nil && f.Copy {
-		printWarn(fmt.Sprintf("-c could not reach the clipboard; install %s", clipboard.Hint()))
+		printWarn(
+			fmt.Sprintf("-c could not reach the clipboard; install %s", clipboard.Hint()),
+		)
 	}
 }
 

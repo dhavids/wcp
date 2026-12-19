@@ -22,7 +22,9 @@ func removeAutostart() error {
 	return nil
 }
 
-func runHotkeyDaemon(combos map[string]hotkey.Combo, onTrigger func(action string)) error {
+func runHotkeyDaemon(
+	combos map[string]hotkey.Combo, onTrigger func(action string),
+) error {
 	_, reason := platformSupported()
 	return errNotSupported(reason)
 }

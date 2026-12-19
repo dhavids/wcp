@@ -44,6 +44,120 @@ func requireStoredUser() (string, error) {
 	return user, nil
 }
 
+// requireStoredLogin returns the stored username and access token,
+// erroring if either is missing.
+func requireStoredLogin() (user, token string, err error) {
+	user, err = requireStoredUser()
+	if err != nil {
+		return "", "", err
+	}
+	token, err = config.ReadStoredToken()
+	if err != nil {
+		return "", "", err
+	}
+	if token == "" {
+		return "", "", fmt.Errorf(
+			"no access token configured — run wcp set token <token> " +
+				"(swcp --add-user prints it)",
+		)
+	}
+	return user, token, nil
+}
+
+// tokenFor returns the stored access token when user is the stored
+// username, else "".
+func tokenFor(user string) string {
+	stored, err := config.ReadStoredUser()
+	if err != nil || stored != user {
+		return ""
+	}
+	token, _ := config.ReadStoredToken()
+	return token
+}
+
+// runTokenVerb handles `wcp get/set/clear token`.
+func runTokenVerb(verb string, rest []string) int {
+	if verb == "set" && len(rest) != 1 {
+		printError("set token needs exactly one token (from swcp --add-user)")
+		return 1
+	}
+	if verb != "set" && len(rest) > 0 {
+		printError(verb + " token takes no arguments")
+		return 1
+	}
+	switch verb {
+	case "set":
+		return doSetToken(rest[0])
+	case "get":
+		token, err := config.ReadStoredToken()
+		if err != nil || token == "" {
+			printError("no token is set on this machine")
+			return 1
+		}
+		fmt.Println(token)
+		return 0
+	default:
+		existed, err := config.DeleteStoredToken()
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		if existed {
+			printInfo("token cleared")
+		} else {
+			printInfo("no token was set")
+		}
+		return 0
+	}
+}
+
+func doSetToken(token string) int {
+	user, err := config.ReadStoredUser()
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if code := checkLogin(user, token); code != 0 {
+		return code
+	}
+	if err := config.WriteStoredToken(token); err != nil {
+		printError(err.Error())
+		return 1
+	}
+	printInfo("token stored")
+	return 0
+}
+
+// checkLogin confirms user and token against the stored wcp-host
+// server, warning instead when any of the three isn't configured yet.
+func checkLogin(user, token string) int {
+	host, err := config.ReadStoredHost()
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if host == "" || user == "" || token == "" {
+		printWarn("host, user or token not set yet — storing without checking")
+		return 0
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
+	defer cancel()
+	ok, err := backend.WcpHostUserExists(ctx, host, user, token)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if !ok {
+		printError(fmt.Sprintf(
+			"%s rejected user %q with this token — check both, or reissue it "+
+				"there (swcp --new-token %s)", host, user, user,
+		))
+		return 1
+	}
+	return 0
+}
+
 // runHostVerb handles `wcp get/set/clear host`.
 func runHostVerb(verb string, rest []string) int {
 	switch verb {
@@ -151,7 +265,7 @@ func retrieveWcpHostCode(f *Flags, actual, encKey, outFile string, sink outputSi
 
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
-	body, err := backend.RetrieveWcpHost(ctx, host, user, bareCode)
+	body, err := backend.RetrieveWcpHost(ctx, host, user, tokenFor(user), bareCode)
 	if err != nil {
 		printError(fmt.Sprintf("no such code '%s/%s'", user, bareCode))
 		return 1
@@ -169,7 +283,7 @@ func retrieveWcpHostBuffer(f *Flags, sink outputSink) int {
 		printError(err.Error())
 		return 1
 	}
-	user, err := requireStoredUser()
+	user, token, err := requireStoredLogin()
 	if err != nil {
 		printError(err.Error())
 		return 1
@@ -177,7 +291,7 @@ func retrieveWcpHostBuffer(f *Flags, sink outputSink) int {
 
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
-	body, err := backend.RetrieveWcpHostBuffer(ctx, host, user)
+	body, err := backend.RetrieveWcpHostBuffer(ctx, host, user, token)
 	if err != nil {
 		printError(fmt.Sprintf("%s's buffer is empty or unreachable", user))
 		return 1

@@ -70,7 +70,9 @@ func run(args []string) int {
 
 	if checkOnly {
 		if readmeChanged || devChanged {
-			fmt.Fprintln(os.Stderr, "build: generated blocks are stale — run `go run build.go`")
+			fmt.Fprintln(
+				os.Stderr, "build: generated blocks are stale — run `go run build.go`",
+			)
 			return 1
 		}
 		fmt.Println("build: README.md/DEV.md flag references verified, no drift")
@@ -130,7 +132,9 @@ func updateBlock(
 	if pattern.Match(original) {
 		updated = pattern.ReplaceAllLiteral(original, []byte(replacement))
 	} else {
-		updated = append(bytes.TrimRight(original, "\n"), []byte("\n\n"+replacement+"\n")...)
+		updated = append(
+			bytes.TrimRight(original, "\n"), []byte("\n\n"+replacement+"\n")...,
+		)
 	}
 
 	return updated, !bytes.Equal(original, updated), nil

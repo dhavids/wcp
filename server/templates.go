@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // dockerfileTemplate is static — it only ever builds this same
 // server binary, nothing per-install to substitute into it.
@@ -9,9 +12,12 @@ FROM golang:1.27 AS build
 WORKDIR /src
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /wcp-server ./server
+RUN mkdir /data /empty-tmp
 
 FROM scratch
 COPY --from=build /wcp-server /wcp-server
+COPY --from=build --chown=1000:1000 /data /data
+COPY --from=build --chown=1000:1000 /empty-tmp /tmp
 USER 1000:1000
 ENTRYPOINT ["/wcp-server"]
 `
@@ -35,10 +41,16 @@ WantedBy=multi-user.target
 `, execPath, dataDir, addr)
 }
 
-// renderComposeFile builds the Docker mode compose file. Data always
-// lives at /data inside the container, backed by a named volume —
-// the host-side data directory flag only matters in bare metal mode.
+// renderComposeFile builds the Docker mode compose file. Data lives
+// at /data inside the container, backed by a named volume, and the
+// container's port is published on addr's host part (all interfaces
+// when addr has none).
 func renderComposeFile(container, addr string) string {
+	host, port, _ := strings.Cut(addr, ":")
+	publish := port + ":" + port
+	if host != "" {
+		publish = host + ":" + publish
+	}
 	return fmt.Sprintf(`services:
   %s:
     build: .
@@ -46,11 +58,13 @@ func renderComposeFile(container, addr string) string {
     restart: unless-stopped
     volumes:
       - wcp-data:/data
-    command: ["-data-dir", "/data", "-addr", "%s"]
+    ports:
+      - "%s"
+    command: ["-data-dir", "/data", "-addr", ":%s"]
 
 volumes:
   wcp-data:
-`, container, container, addr)
+`, container, container, publish, port)
 }
 
 // renderSwcpBareMetal builds the swcp dispatcher for bare metal
@@ -58,9 +72,14 @@ volumes:
 func renderSwcpBareMetal(execPath, dataDir string) string {
 	return fmt.Sprintf(`#!/bin/bash
 # swcp: admin dispatcher for a bare-metal wcp-host install -- calls
-# the server binary directly, no container to exec into.
-exec %q -data-dir %q "$@"
-`, execPath, dataDir)
+# the server binary directly, then hands any files it created back
+# to the service's own user.
+set -euo pipefail
+cmd="${1:?usage: swcp --add-user|--new-token|--set-quota|--set-retention ...}"
+shift
+%q "$cmd" -data-dir %q "$@"
+chown -R --reference=%q/ %q/
+`, execPath, dataDir, dataDir, dataDir)
 }
 
 // renderSwcpDocker builds the swcp dispatcher for Docker mode —
@@ -69,6 +88,9 @@ func renderSwcpDocker(container string) string {
 	return fmt.Sprintf(`#!/bin/bash
 # swcp: admin dispatcher for a Docker wcp-host install -- forwards
 # into the running container.
-exec docker exec %q /wcp-server "$@"
+set -euo pipefail
+cmd="${1:?usage: swcp --add-user|--new-token|--set-quota|--set-retention ...}"
+shift
+exec docker exec %q /wcp-server "$cmd" -data-dir /data "$@"
 `, container)
 }

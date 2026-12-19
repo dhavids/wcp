@@ -79,7 +79,8 @@ func TestOpenSSLDecryptsGoCiphertext(t *testing.T) {
 		t.Fatalf("Encrypt: %v", err)
 	}
 
-	cmd := exec.Command("openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "10000",
+	cmd := exec.Command(
+		"openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "10000",
 		"-pass", "pass:"+testPassword, "-base64", "-A")
 	cmd.Stdin = bytes.NewBufferString(encoded)
 	out, err := cmd.Output()

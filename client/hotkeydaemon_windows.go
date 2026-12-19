@@ -95,7 +95,9 @@ func removeAutostart() error {
 // hotkey (hwnd NULL, so WM_HOTKEY lands on this thread's own message
 // queue — no window needed), each under its own id, and blocks on
 // GetMessage, calling onTrigger with the matching action on every hit.
-func runHotkeyDaemon(combos map[string]hotkey.Combo, onTrigger func(action string)) error {
+func runHotkeyDaemon(
+	combos map[string]hotkey.Combo, onTrigger func(action string),
+) error {
 	// RegisterHotKey/GetMessage must run on the same OS thread.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -109,7 +111,9 @@ func runHotkeyDaemon(combos map[string]hotkey.Combo, onTrigger func(action strin
 		}
 		mods := winModifiers(combo)
 
-		ret, _, callErr := procRegisterHotKey.Call(0, uintptr(id), uintptr(mods), uintptr(vk))
+		ret, _, callErr := procRegisterHotKey.Call(
+			0, uintptr(id), uintptr(mods), uintptr(vk),
+		)
 		if ret == 0 {
 			return fmt.Errorf("hotkey: RegisterHotKey(%s) failed: %v", action, callErr)
 		}

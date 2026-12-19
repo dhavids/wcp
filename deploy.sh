@@ -14,7 +14,7 @@
 set -euo pipefail
 
 DOMAIN=""
-SUBDOMAIN="wcp"
+SUBDOMAIN="cp-test"
 WCP_HOST=""
 HOST_IP=""
 PORT="8081"
@@ -41,7 +41,7 @@ Required:
 Optional:
   -d, --domain DOMAIN     Base domain (derives SUBDOMAIN.DOMAIN). Defaults
                           to whatever derp/.env has cached, if not given.
-  -s, --subdomain NAME    Subdomain prefix (default: wcp)
+  -s, --subdomain NAME    Subdomain prefix (default: cp-test)
   --host HOST             Override the derived SUBDOMAIN.DOMAIN entirely
   --port PORT             Port wcp-host listens on (default: 8081)
   --server-repo PATH      Checkout of the server repo providing the

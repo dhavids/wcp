@@ -1,6 +1,6 @@
 #!/bin/bash
 # Promote dev into main: validates dev is clean and passing, then
-# commits dev's tree onto main with *_test.go/DEV.md/build.go
+# commits dev's tree onto main with *_test.go/DEV.md/build.go/tests
 # stripped -- main ships code and the user-facing README only. Never
 # pushes or releases on its own -- pass --push to also push main (and
 # a release tag) to origin, and --release <version> to additionally
@@ -99,7 +99,7 @@ step_promote() {
         git checkout -b "$MAIN_BRANCH"
     fi
     git read-tree --reset -u "$DEV_BRANCH"
-    git ls-files -- '*_test.go' 'DEV.md' 'build.go' | xargs -r git rm -q --
+    git ls-files -- '*_test.go' 'DEV.md' 'build.go' 'tests/' | xargs -r git rm -q --
     git commit -q -m "Promote dev @ $target_commit"
 }
 

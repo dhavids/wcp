@@ -28,7 +28,7 @@ type WcpHostCheckRow struct {
 // UploadWcpHost posts data to host's wcp-host backend under mode
 // ("buffer"/"permanent"/"temp"/"web"), returning the assigned code.
 func UploadWcpHost(
-	ctx context.Context, host, user, mode, filename string, data io.Reader,
+	ctx context.Context, host, user, token, mode, filename string, data io.Reader,
 ) (string, error) {
 	body, contentType, err := buildWcpHostUpload(user, mode, filename, data)
 	if err != nil {
@@ -41,6 +41,7 @@ func UploadWcpHost(
 		return "", fmt.Errorf("backend: %w", err)
 	}
 	req.Header.Set("Content-Type", contentType)
+	setToken(req, token)
 
 	resp, err := client(UploadMaxTime).Do(req)
 	if err != nil {
@@ -53,6 +54,12 @@ func UploadWcpHost(
 		return "", fmt.Errorf("backend: reading wcp-host upload reply: %w", err)
 	}
 	reply := strings.TrimSpace(string(raw))
+	if resp.StatusCode == http.StatusRequestEntityTooLarge {
+		return "", fmt.Errorf(
+			"backend: upload too large for %s — a proxy in front of it may cap "+
+				"requests (Cloudflare: 100 MiB, about 75 MB once encrypted)", host,
+		)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf(
 			"backend: wcp-host upload failed (%d): %s", resp.StatusCode, reply,
@@ -61,27 +68,33 @@ func UploadWcpHost(
 	return reply, nil
 }
 
-// RetrieveWcpHost fetches code under user from host.
-func RetrieveWcpHost(ctx context.Context, host, user, code string) ([]byte, error) {
+// RetrieveWcpHost fetches code under user from host. token may be ""
+// for a public "W" code.
+func RetrieveWcpHost(
+	ctx context.Context, host, user, token, code string,
+) ([]byte, error) {
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/" + code
-	return getWcpHost(ctx, url)
+	return getWcpHost(ctx, url, token)
 }
 
 // RetrieveWcpHostBuffer fetches user's single buffer slot from
 // host — `wcpp`/`wcpv`'s no-code retrieval.
-func RetrieveWcpHostBuffer(ctx context.Context, host, user string) ([]byte, error) {
+func RetrieveWcpHostBuffer(
+	ctx context.Context, host, user, token string,
+) ([]byte, error) {
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/buffer"
-	return getWcpHost(ctx, url)
+	return getWcpHost(ctx, url, token)
 }
 
-// WcpHostUserExists reports whether user has been provisioned on
-// host — `wcp set user`'s round-trip check.
-func WcpHostUserExists(ctx context.Context, host, user string) (bool, error) {
+// WcpHostUserExists reports whether user exists on host and token is
+// theirs.
+func WcpHostUserExists(ctx context.Context, host, user, token string) (bool, error) {
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/exists"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return false, fmt.Errorf("backend: %w", err)
 	}
+	setToken(req, token)
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {
@@ -94,7 +107,7 @@ func WcpHostUserExists(ctx context.Context, host, user string) (bool, error) {
 // CheckWcpHost fetches a `wcp check` listing from host for user.
 // mode is "default"/"all"/"range"; from/to are only sent for "range".
 func CheckWcpHost(
-	ctx context.Context, host, user, kind, mode string, from, to int,
+	ctx context.Context, host, user, token, kind, mode string, from, to int,
 ) ([]WcpHostCheckRow, error) {
 	url := fmt.Sprintf(
 		"%s/%s/check?kind=%s&mode=%s", strings.TrimSuffix(host, "/"), user, kind, mode,
@@ -103,7 +116,7 @@ func CheckWcpHost(
 		url += fmt.Sprintf("&from=%d&to=%d", from, to)
 	}
 
-	raw, err := getWcpHost(ctx, url)
+	raw, err := getWcpHost(ctx, url, token)
 	if err != nil {
 		return nil, err
 	}
@@ -141,13 +154,21 @@ func buildWcpHostUpload(
 	return buf, w.FormDataContentType(), nil
 }
 
+// setToken adds token as a bearer Authorization header, if set.
+func setToken(req *http.Request, token string) {
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+}
+
 // getWcpHost GETs url and returns the raw body, failing on any
 // status 400 and above.
-func getWcpHost(ctx context.Context, url string) ([]byte, error) {
+func getWcpHost(ctx context.Context, url, token string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("backend: %w", err)
 	}
+	setToken(req, token)
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {

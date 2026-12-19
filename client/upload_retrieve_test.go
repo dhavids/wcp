@@ -21,7 +21,9 @@ func fakeBackend(t *testing.T) *httptest.Server {
 	var mu sync.Mutex
 	store := map[string][]byte{}
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter, r *http.Request,
+	) {
 		if r.Method == http.MethodPost {
 			if err := r.ParseMultipartForm(10 << 20); err != nil {
 				http.Error(w, err.Error(), 400)
@@ -125,7 +127,8 @@ func TestUploadEncryptedThenExplicitRetrieve(t *testing.T) {
 
 	parts := strings.SplitN(emitted, "-", 2)
 	rf, _ := ParseArgs([]string{"-n", "--host", srv.URL})
-	if exitCode := explicitRetrieve(rf, parts[0], parts[1], "", stdoutSink); exitCode != 0 {
+	exitCode = explicitRetrieve(rf, parts[0], parts[1], "", stdoutSink)
+	if exitCode != 0 {
 		t.Fatalf("explicitRetrieve exit = %d", exitCode)
 	}
 }

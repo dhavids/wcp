@@ -34,6 +34,8 @@ func run(args []string) int {
 		switch args[0] {
 		case "--add-user":
 			return runAddUser(args[1:])
+		case "--new-token":
+			return runNewToken(args[1:])
 		case "--set-retention":
 			return runSetRetention(args[1:])
 		case "--set-quota":
@@ -89,27 +91,16 @@ func addUserFlagSet() (fs *flag.FlagSet, dataDir *string) {
 	return fs, dataDir
 }
 
-// runAddUser backs `server --add-user <name>` — the one provisioning
-// entrypoint `swcp add-user` forwards into.
+// runAddUser backs `server --add-user <name>`: creates the user and
+// prints their access token. An existing user is refused.
 func runAddUser(args []string) int {
-	fs, dataDir := addUserFlagSet()
-	if err := fs.Parse(args); err != nil {
-		return 2
+	user, store, code := userCommand("--add-user", args)
+	if store == nil {
+		return code
 	}
-	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "server --add-user needs exactly one username")
-		return 1
-	}
-
-	user := fs.Arg(0)
-	if err := config.ValidateUsername(user); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-
-	store, err := index.NewStore(*dataDir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if store.HasUser(user) {
+		fmt.Fprintf(os.Stderr,
+			"server: user %q already exists -- use --new-token to reissue\n", user)
 		return 1
 	}
 	if err := store.CreateUser(user); err != nil {
@@ -117,6 +108,55 @@ func runAddUser(args []string) int {
 		return 1
 	}
 	fmt.Printf("created user %q\n", user)
+	return printNewToken(store, user)
+}
+
+// runNewToken backs `server --new-token <name>`: replaces an existing
+// user's access token and prints the new one.
+func runNewToken(args []string) int {
+	user, store, code := userCommand("--new-token", args)
+	if store == nil {
+		return code
+	}
+	if !store.HasUser(user) {
+		fmt.Fprintf(os.Stderr, "server: no user %q -- use --add-user\n", user)
+		return 1
+	}
+	return printNewToken(store, user)
+}
+
+// userCommand parses a one-username admin command, returning a nil
+// store and the exit code when parsing or validation fails.
+func userCommand(name string, args []string) (string, *index.Store, int) {
+	fs, dataDir := addUserFlagSet()
+	if err := fs.Parse(args); err != nil {
+		return "", nil, 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintf(os.Stderr, "server %s needs exactly one username\n", name)
+		return "", nil, 1
+	}
+	user := fs.Arg(0)
+	if err := config.ValidateUsername(user); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return "", nil, 1
+	}
+	store, err := index.NewStore(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return "", nil, 1
+	}
+	return user, store, 0
+}
+
+func printNewToken(store *index.Store, user string) int {
+	token, err := store.NewToken(user)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("token: %s\n", token)
+	fmt.Printf("on the client: wcp set user %s && wcp set token %s\n", user, token)
 	return 0
 }
 
@@ -136,7 +176,9 @@ func runSetRetention(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "server --set-retention needs exactly one duration, e.g. 24h")
+		fmt.Fprintln(
+			os.Stderr, "server --set-retention needs exactly one duration, e.g. 24h",
+		)
 		return 1
 	}
 
@@ -170,7 +212,9 @@ func runSetQuota(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 2 {
-		fmt.Fprintln(os.Stderr, "server --set-quota needs a username and a size, e.g. 2gb")
+		fmt.Fprintln(
+			os.Stderr, "server --set-quota needs a username and a size, e.g. 2gb",
+		)
 		return 1
 	}
 

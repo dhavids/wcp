@@ -103,7 +103,8 @@ func runHotkeyVerb(verb string, rest []string) int {
 // a log file first, since it normally runs with nothing attached.
 func runHotkeyDaemonMode() int {
 	isHotkeyDaemon = true
-	if f, err := os.OpenFile(hotkeyLogPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
+	if f, err := os.OpenFile(hotkeyLogPath(), flags, 0o600); err == nil {
 		os.Stdout = f
 		os.Stderr = f
 	}
@@ -181,7 +182,10 @@ func runSetHotkey(rest []string) int {
 	}
 	action := rest[0]
 	if action != actionCopy && action != actionPaste {
-		printError(fmt.Sprintf("set hotkey's action must be %q or %q, got %q", actionCopy, actionPaste, action))
+		printError(fmt.Sprintf(
+			"set hotkey's action must be %q or %q, got %q",
+			actionCopy, actionPaste, action,
+		))
 		return 1
 	}
 
@@ -230,8 +234,12 @@ func doSetHotkeyOn(action, comboArg string) int {
 
 	if other := otherAction(action); other != "" {
 		if onOther, _ := config.IsHotkeyEnabled(other); onOther {
-			if otherCombo, _ := config.ReadHotkeyCombo(other); otherCombo == combo.String() {
-				printError(fmt.Sprintf("%s is already using %q for %s — pick a different combo", other, combo.String(), other))
+			otherCombo, _ := config.ReadHotkeyCombo(other)
+			if otherCombo == combo.String() {
+				printError(fmt.Sprintf(
+					"%s is already using %q for %s — pick a different combo",
+					other, combo.String(), other,
+				))
 				return 1
 			}
 		}
@@ -267,7 +275,8 @@ func warnIfNoHost() {
 	user, _ := config.ReadStoredUser()
 	key, _ := config.ReadStoredKey()
 	if user == "" || key == "" {
-		printWarn("paste needs a configured user+key against a self-hosted backend (wcp set user/key) — " +
+		printWarn("paste needs a configured user+key against a self-hosted backend " +
+			"(wcp set user/key) — " +
 			"the hotkey is on, but wcpp will fail until then")
 	}
 }
@@ -316,7 +325,10 @@ func doClearHotkey() int {
 			return 1
 		}
 	}
-	printInfo(fmt.Sprintf("hotkey combos reset to default (copy=%s, paste=%s)", hotkey.DefaultCombo, hotkey.DefaultPasteCombo))
+	printInfo(fmt.Sprintf(
+		"hotkey combos reset to default (copy=%s, paste=%s)",
+		hotkey.DefaultCombo, hotkey.DefaultPasteCombo,
+	))
 	return 0
 }
 

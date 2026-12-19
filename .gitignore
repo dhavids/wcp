@@ -1,3 +1,5 @@
 /wcp
 /wcp.exe
 *.test
+/files/
+/wcp-server

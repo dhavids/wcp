@@ -38,7 +38,8 @@ func processAlive(pid int) bool {
 
 func platformSupported() (bool, string) {
 	if os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != "" {
-		return false, "this is a Wayland session — the hotkey daemon needs X11, no portal fallback yet"
+		return false, "this is a Wayland session — the hotkey daemon needs X11, " +
+			"no portal fallback yet"
 	}
 	if os.Getenv("DISPLAY") == "" {
 		return false, "no X11 DISPLAY is set — the hotkey daemon needs an X11 session"
@@ -124,7 +125,9 @@ type grabbedKey struct {
 // runHotkeyDaemon grabs every combo in combos globally via XGrabKey
 // and blocks on the X11 event stream, calling onTrigger with the
 // matching action on every KeyPress that matches one of them.
-func runHotkeyDaemon(combos map[string]hotkey.Combo, onTrigger func(action string)) error {
+func runHotkeyDaemon(
+	combos map[string]hotkey.Combo, onTrigger func(action string),
+) error {
 	X, err := xgb.NewConn()
 	if err != nil {
 		return fmt.Errorf("hotkey: connecting to X11: %w", err)
@@ -142,7 +145,10 @@ func runHotkeyDaemon(combos map[string]hotkey.Combo, onTrigger func(action strin
 		}
 		mods := x11Modifiers(combo)
 
-		if err := xproto.GrabKeyChecked(X, true, root, mods, keycode, xproto.GrabModeAsync, xproto.GrabModeAsync).Check(); err != nil {
+		grab := xproto.GrabKeyChecked(
+			X, true, root, mods, keycode, xproto.GrabModeAsync, xproto.GrabModeAsync,
+		)
+		if err := grab.Check(); err != nil {
 			return fmt.Errorf("hotkey: XGrabKey(%s) failed: %w", action, err)
 		}
 		grabs = append(grabs, grabbedKey{keycode, mods, action})
@@ -176,14 +182,18 @@ func runHotkeyDaemon(combos map[string]hotkey.Combo, onTrigger func(action strin
 // keycodeForKey maps combo.Key (one lowercase letter or digit) to its
 // X11 keycode. For these characters, the Latin-1 keysym value equals
 // the ASCII byte itself, so this is just keycodeForKeysym on that byte.
-func keycodeForKey(X *xgb.Conn, setup *xproto.SetupInfo, key string) (xproto.Keycode, error) {
+func keycodeForKey(
+	X *xgb.Conn, setup *xproto.SetupInfo, key string,
+) (xproto.Keycode, error) {
 	return keycodeForKeysym(X, setup, xproto.Keysym(key[0]))
 }
 
 // keycodeForKeysym scans the keyboard mapping for the keycode whose
 // keysym list contains target — the general form keycodeForKey and
 // simulateCopy's Control_L lookup both reduce to.
-func keycodeForKeysym(X *xgb.Conn, setup *xproto.SetupInfo, target xproto.Keysym) (xproto.Keycode, error) {
+func keycodeForKeysym(
+	X *xgb.Conn, setup *xproto.SetupInfo, target xproto.Keysym,
+) (xproto.Keycode, error) {
 	count := byte(int(setup.MaxKeycode) - int(setup.MinKeycode) + 1)
 	reply, err := xproto.GetKeyboardMapping(X, setup.MinKeycode, count).Reply()
 	if err != nil {

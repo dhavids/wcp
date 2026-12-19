@@ -29,11 +29,17 @@ func dispatch(args []string) int {
 	}
 	switch mode {
 	case "wcpc":
-		return rtlog.Track(entryPoint(), "wcpc", args, func() int { return runWcpc(args[1:]) })
+		return rtlog.Track(
+			entryPoint(), "wcpc", args, func() int { return runWcpc(args[1:]) },
+		)
 	case "wcpp":
-		return rtlog.Track(entryPoint(), "wcpp", args, func() int { return runWcpp(args[1:]) })
+		return rtlog.Track(
+			entryPoint(), "wcpp", args, func() int { return runWcpp(args[1:]) },
+		)
 	case "wcpv":
-		return rtlog.Track(entryPoint(), "wcpv", args, func() int { return runWcpv(args[1:]) })
+		return rtlog.Track(
+			entryPoint(), "wcpv", args, func() int { return runWcpv(args[1:]) },
+		)
 	default:
 		return runWcp(args[1:])
 	}
@@ -64,20 +70,31 @@ func runWcp(args []string) int {
 		return rtlog.Track(entryPoint(), "update", args, func() int { return doUpdate() })
 	}
 	if f.Uninstall {
-		return rtlog.Track(entryPoint(), "uninstall", args, func() int { return doUninstall() })
+		return rtlog.Track(
+			entryPoint(), "uninstall", args, func() int { return doUninstall() },
+		)
 	}
 	if f.HotkeyDaemon {
 		return runHotkeyDaemonMode()
 	}
 	if f.Accumulate || f.Send || f.ClearBuffer {
-		return rtlog.Track(entryPoint(), bufferCmdName(f), args, func() int { return runBufferAction(f, readAllStdin) })
+		return rtlog.Track(
+			entryPoint(),
+			bufferCmdName(f),
+			args,
+			func() int { return runBufferAction(f, readAllStdin) },
+		)
 	}
 	if f.Paste {
-		return rtlog.Track(entryPoint(), "paste", args, func() int { return runPasteUpload(f) })
+		return rtlog.Track(
+			entryPoint(), "paste", args, func() int { return runPasteUpload(f) },
+		)
 	}
 
 	if len(f.Args) > 0 && f.Args[0] == "." {
-		return rtlog.Track(entryPoint(), "retrieve", args, func() int { return runExplicitDot(f) })
+		return rtlog.Track(
+			entryPoint(), "retrieve", args, func() int { return runExplicitDot(f) },
+		)
 	}
 	if f.OutFile != "" && len(f.Args) == 1 {
 		return rtlog.Track(entryPoint(), "retrieve", args, func() int {
@@ -149,7 +166,9 @@ func runPasteUpload(f *Flags) int {
 	}
 	text, err := clipboard.Paste()
 	if err != nil || text == "" {
-		printError(fmt.Sprintf("-v found no clipboard tool; install %s", clipboard.Hint()))
+		printError(
+			fmt.Sprintf("-v found no clipboard tool; install %s", clipboard.Hint()),
+		)
 		return 1
 	}
 	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
@@ -234,7 +253,9 @@ func runWcpc(args []string) int {
 		return 0
 	}
 	if len(f.Args) > 0 {
-		printError("wcpc takes no arguments (it pushes the clipboard to your wcp-host buffer)")
+		printError(
+			"wcpc takes no arguments (it pushes the clipboard to your wcp-host buffer)",
+		)
 		return 1
 	}
 	return pushClipboardToWcpHostBuffer(f)

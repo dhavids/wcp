@@ -66,7 +66,9 @@ func runSetup(args []string) int {
 	case "docker":
 		code = setupDocker(resolvedAddr, *container)
 	default:
-		fmt.Fprintf(os.Stderr, "server: unknown install mode %q (want bare/docker)\n", chosen)
+		fmt.Fprintf(
+			os.Stderr, "server: unknown install mode %q (want bare/docker)\n", chosen,
+		)
 		return 1
 	}
 	if code == 0 && len(notes) > 0 {
@@ -122,7 +124,8 @@ func setupBareMetal(dataDir, addr string) int {
 }
 
 func setupDocker(addr, container string) int {
-	if err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644); err != nil {
+	err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

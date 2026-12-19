@@ -22,7 +22,11 @@ var subcommands = []subcommand{
 		func() *flag.FlagSet { fs, _, _ := serveFlagSet(); return fs },
 	},
 	{
-		"--add-user <name>", "provision a new user's data directory",
+		"--add-user <name>", "provision a new user and print their access token",
+		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
+	},
+	{
+		"--new-token <name>", "replace a user's access token and print the new one",
 		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
 	},
 	{

@@ -54,7 +54,8 @@ func TestTrackRecordsSuccessAndFailure(t *testing.T) {
 	}
 
 	first, second := entries[0], entries[1]
-	if first.Cmd != "upload" || first.Entry != "cli" || first.RC != 0 || first.Argv != "notes.txt" {
+	if first.Cmd != "upload" || first.Entry != "cli" || first.RC != 0 ||
+		first.Argv != "notes.txt" {
 		t.Errorf("entries[0] = %+v", first)
 	}
 	if first.Note != "b0ojyr4" {

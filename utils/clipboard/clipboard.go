@@ -30,7 +30,9 @@ func Copy(text string) error {
 // Paste returns the OS clipboard's current contents.
 func Paste() (string, error) {
 	if runtime.GOOS == "windows" {
-		return runCapture("powershell", []string{"-NoProfile", "-Command", "Get-Clipboard -Raw"})
+		return runCapture(
+			"powershell", []string{"-NoProfile", "-Command", "Get-Clipboard -Raw"},
+		)
 	}
 	return pastePOSIX()
 }

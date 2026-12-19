@@ -11,6 +11,9 @@ import (
 	"wcp/utils/index"
 )
 
+// aliceToken is the access token newTestAPI issues to "alice".
+var aliceToken string
+
 func newTestAPI(t *testing.T) *api {
 	t.Helper()
 	dir := t.TempDir()
@@ -20,6 +23,10 @@ func newTestAPI(t *testing.T) *api {
 	}
 	if err := store.CreateUser("alice"); err != nil {
 		t.Fatalf("CreateUser: %v", err)
+	}
+	aliceToken, err = store.NewToken("alice")
+	if err != nil {
+		t.Fatalf("NewToken: %v", err)
 	}
 	return &api{store: store, dataDir: dir}
 }
@@ -41,7 +48,17 @@ func uploadRequest(user, mode, filename, content string) *http.Request {
 	return req
 }
 
+// doRequest serves req with alice's token attached.
 func doRequest(
+	t *testing.T, mux *http.ServeMux, req *http.Request,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	req.Header.Set("Authorization", "Bearer "+aliceToken)
+	return doAnonymous(t, mux, req)
+}
+
+// doAnonymous serves req with whatever headers it already carries.
+func doAnonymous(
 	t *testing.T, mux *http.ServeMux, req *http.Request,
 ) *httptest.ResponseRecorder {
 	t.Helper()
@@ -109,7 +126,9 @@ func TestUploadAndRetrieveBuffer(t *testing.T) {
 	doRequest(t, mux, uploadRequest("alice", "buffer", "", "newer contents"))
 	rec = doRequest(t, mux, httptest.NewRequest(http.MethodGet, "/alice/buffer", nil))
 	if rec.Body.String() != "newer contents" {
-		t.Fatalf("expected the buffer to have been overwritten, got %q", rec.Body.String())
+		t.Fatalf(
+			"expected the buffer to have been overwritten, got %q", rec.Body.String(),
+		)
 	}
 }
 
@@ -135,8 +154,8 @@ func TestExistsKnownAndUnknownUser(t *testing.T) {
 	}
 
 	rec = doRequest(t, mux, httptest.NewRequest(http.MethodGet, "/bob/exists", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for an unprovisioned user, got %d", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for an unprovisioned user, got %d", rec.Code)
 	}
 }
 
@@ -146,8 +165,48 @@ func TestUploadRejectsUnknownUser(t *testing.T) {
 	a.routes(mux)
 
 	rec := doRequest(t, mux, uploadRequest("bob", "permanent", "a.txt", "hello"))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for an unprovisioned user, got %d: %s", rec.Code, rec.Body)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for an unprovisioned user, got %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPrivateRoutesNeedToken(t *testing.T) {
+	a := newTestAPI(t)
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	rec := doRequest(t, mux, uploadRequest("alice", "permanent", "a.txt", "hello"))
+	code := rec.Body.String()
+	for _, token := range []string{"", "wrong"} {
+		for _, path := range []string{
+			"/alice/" + code, "/alice/buffer", "/alice/exists", "/alice/check",
+		} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			if rec := doAnonymous(t, mux, req); rec.Code != http.StatusUnauthorized {
+				t.Errorf("GET %s with token %q: got %d, want 401", path, token, rec.Code)
+			}
+		}
+		req := uploadRequest("alice", "permanent", "a.txt", "hello")
+		if rec := doAnonymous(t, mux, req); rec.Code != http.StatusUnauthorized {
+			t.Errorf("upload with token %q: got %d, want 401", token, rec.Code)
+		}
+	}
+}
+
+func TestWebCodeIsPublic(t *testing.T) {
+	a := newTestAPI(t)
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	rec := doRequest(t, mux, uploadRequest("alice", "web", "a.txt", "shared"))
+	code := rec.Body.String()
+	req := httptest.NewRequest(http.MethodGet, "/alice/"+code, nil)
+	rec = doAnonymous(t, mux, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "shared" {
+		t.Fatalf("anonymous GET of %s: got %d %q", code, rec.Code, rec.Body)
 	}
 }
 

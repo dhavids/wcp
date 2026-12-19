@@ -1,11 +1,9 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
-	"wcp/utils/backend"
 	"wcp/utils/config"
 	"wcp/utils/rtlog"
 )
@@ -13,7 +11,7 @@ import (
 // verbTargets lists the identity/state nouns `wcp get/set/clear` accept.
 var verbTargets = map[string]bool{
 	"key": true, "user": true, "crid": true, "hotkey": true,
-	"download-path": true, "host": true,
+	"download-path": true, "host": true, "token": true,
 }
 
 // isVerbCommand reports whether args looks like `wcp get|set|clear
@@ -39,22 +37,48 @@ func isVerbCommand(args []string) bool {
 func runVerb(args []string) int {
 	verb, target, rest := args[0], args[1], args[2:]
 	cmd := verb + " " + target
+	// Keep secrets passed to `set key|crid|token` out of history.log
+	secret := target == "key" || target == "crid" || target == "token"
+	if verb == "set" && secret && len(rest) > 0 {
+		args = []string{verb, target, "<hidden>"}
+	}
 	if verb == "get" && target == "history" {
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return doGetHistory(rest) })
+		return rtlog.Track(
+			entryPoint(), cmd, args, func() int { return doGetHistory(rest) },
+		)
 	}
 	switch target {
 	case "key":
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return runKeyVerb(verb, rest) })
+		return rtlog.Track(
+			entryPoint(), cmd, args, func() int { return runKeyVerb(verb, rest) },
+		)
 	case "user":
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return runUserVerb(verb, rest) })
+		return rtlog.Track(
+			entryPoint(), cmd, args, func() int { return runUserVerb(verb, rest) },
+		)
 	case "crid":
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return runCridVerb(verb, rest) })
+		return rtlog.Track(
+			entryPoint(), cmd, args, func() int { return runCridVerb(verb, rest) },
+		)
 	case "hotkey":
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return runHotkeyVerb(verb, rest) })
+		return rtlog.Track(
+			entryPoint(), cmd, args, func() int { return runHotkeyVerb(verb, rest) },
+		)
 	case "host":
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return runHostVerb(verb, rest) })
+		return rtlog.Track(
+			entryPoint(), cmd, args, func() int { return runHostVerb(verb, rest) },
+		)
+	case "token":
+		return rtlog.Track(entryPoint(), cmd, args, func() int {
+			return runTokenVerb(verb, rest)
+		})
 	default:
-		return rtlog.Track(entryPoint(), cmd, args, func() int { return runDownloadPathVerb(verb, rest) })
+		return rtlog.Track(
+			entryPoint(),
+			cmd,
+			args,
+			func() int { return runDownloadPathVerb(verb, rest) },
+		)
 	}
 }
 
@@ -189,40 +213,21 @@ func doClearKey() int {
 	return 0
 }
 
-// doSetUser validates username's charset, then — if a wcp-host
-// endpoint is configured — round-trips to confirm the server actually
-// knows this user ("add it with swcp add-user first" otherwise)
-// before storing it locally. With no host configured yet, stores
-// locally anyway and says so, rather than hard-blocking identity setup
-// on a server that may not exist yet.
+// doSetUser validates username's charset, checks it against the
+// configured wcp-host server when a host and token are both stored,
+// and stores it locally.
 func doSetUser(username string) int {
 	if err := config.ValidateUsername(username); err != nil {
 		printError(err.Error())
 		return 1
 	}
-
-	host, err := config.ReadStoredHost()
+	token, err := config.ReadStoredToken()
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
-	if host == "" {
-		printWarn("no wcp-host endpoint configured (wcp set host <url>) — storing without checking")
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
-		defer cancel()
-		exists, err := backend.WcpHostUserExists(ctx, host, username)
-		if err != nil {
-			printError(err.Error())
-			return 1
-		}
-		if !exists {
-			printError(fmt.Sprintf(
-				"%q is not provisioned on %s — add it there first (swcp add-user %s)",
-				username, host, username,
-			))
-			return 1
-		}
+	if code := checkLogin(username, token); code != 0 {
+		return code
 	}
 
 	if err := config.WriteStoredUser(username); err != nil {
@@ -277,7 +282,9 @@ func doGetCrid() int {
 		return 1
 	}
 	if user == "" || key == "" {
-		printError("crid needs both a user and a key set — see wcp get user / wcp get key")
+		printError(
+			"crid needs both a user and a key set — see wcp get user / wcp get key",
+		)
 		return 1
 	}
 	fmt.Println(formatCrid(user, key))
@@ -304,7 +311,9 @@ func doSetCrid(value string) int {
 		printError(err.Error())
 		return 1
 	}
-	printInfo("user and key stored (user not yet verified against a server — none deployed)")
+	printInfo(
+		"user and key stored (user not yet verified against a server — none deployed)",
+	)
 	return 0
 }
 
@@ -348,7 +357,9 @@ func formatCrid(username, key string) string {
 func parseCrid(value string) (username, key string, err error) {
 	i := strings.Index(value, "-A")
 	if i < 0 {
-		return "", "", fmt.Errorf("crid: expected <username>-<key> (key starting with A), got %q", value)
+		return "", "", fmt.Errorf(
+			"crid: expected <username>-<key> (key starting with A), got %q", value,
+		)
 	}
 	return value[:i], value[i+1:], nil
 }

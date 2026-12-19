@@ -59,7 +59,8 @@ func Decrypt(encoded string, password string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cipher: invalid base64: %w", err)
 	}
-	if len(raw) < len(saltedMagic)+saltLen || !bytes.Equal(raw[:len(saltedMagic)], saltedMagic) {
+	tooShort := len(raw) < len(saltedMagic)+saltLen
+	if tooShort || !bytes.Equal(raw[:len(saltedMagic)], saltedMagic) {
 		return nil, errors.New("cipher: missing Salted__ header")
 	}
 
@@ -80,7 +81,9 @@ func Decrypt(encoded string, password string) ([]byte, error) {
 
 	plaintext, err := pkcs7Unpad(padded, aes.BlockSize)
 	if err != nil {
-		return nil, fmt.Errorf("cipher: could not decrypt — wrong key or corrupted data: %w", err)
+		return nil, fmt.Errorf(
+			"cipher: could not decrypt — wrong key or corrupted data: %w", err,
+		)
 	}
 	return plaintext, nil
 }

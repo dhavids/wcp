@@ -47,7 +47,9 @@ func TestTempCodeNeverDrifts(t *testing.T) {
 	day1 := day0.Add(24 * time.Hour)
 
 	window := 48 * time.Hour // slots = 3
-	code, err := s.TempAdd("alice", Entry{Filename: "a.txt", UploadedAt: day0}, window, day0)
+	code, err := s.TempAdd(
+		"alice", Entry{Filename: "a.txt", UploadedAt: day0}, window, day0,
+	)
 	if err != nil {
 		t.Fatalf("TempAdd: %v", err)
 	}
@@ -107,7 +109,9 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 		t.Fatalf("TempAdd wed: %v", err)
 	}
 	if wedCode != "T01" {
-		t.Fatalf("expected wed's upload to reuse slot 0 as its first entry, got %s", wedCode)
+		t.Fatalf(
+			"expected wed's upload to reuse slot 0 as its first entry, got %s", wedCode,
+		)
 	}
 
 	// mon's code and wed's code collide as strings (both "T01", since
@@ -118,7 +122,9 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 		t.Fatalf("expected T01 to resolve (to wed's entry) on wed: ok=%v err=%v", ok, err)
 	}
 	if got.Filename != "wed.txt" {
-		t.Fatalf("expected mon's evicted entry to be replaced by wed's, got %q", got.Filename)
+		t.Fatalf(
+			"expected mon's evicted entry to be replaced by wed's, got %q", got.Filename,
+		)
 	}
 	if _, ok, err := s.TempGet("alice", tueCode, window, wed); err != nil || !ok {
 		t.Fatalf("tue's code should still resolve on wed: ok=%v err=%v", ok, err)

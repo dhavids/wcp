@@ -77,7 +77,9 @@ func FetchHost(b code.Backend) string {
 
 // Upload posts data as filename to the backend in opts, returning the
 // bare id (e.g. "abc123.txt") the backend assigned.
-func Upload(ctx context.Context, opts Options, filename string, data io.Reader) (string, error) {
+func Upload(
+	ctx context.Context, opts Options, filename string, data io.Reader,
+) (string, error) {
 	body, contentType, err := buildMultipart(opts, filename, data)
 	if err != nil {
 		return "", err
@@ -117,7 +119,9 @@ func Upload(ctx context.Context, opts Options, filename string, data io.Reader) 
 // whether to print the body or save it, since it carries no wcp-name
 // header (that's only added when encrypting). Fails on any status 400
 // and above.
-func Retrieve(ctx context.Context, url string) (body []byte, contentType string, err error) {
+func Retrieve(
+	ctx context.Context, url string,
+) (body []byte, contentType string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("backend: building request: %w", err)
@@ -134,14 +138,18 @@ func Retrieve(ctx context.Context, url string) (body []byte, contentType string,
 		return nil, "", fmt.Errorf("backend: reading retrieval reply: %w", err)
 	}
 	if resp.StatusCode >= 400 {
-		return nil, "", fmt.Errorf("backend: retrieval failed with status %d", resp.StatusCode)
+		return nil, "", fmt.Errorf(
+			"backend: retrieval failed with status %d", resp.StatusCode,
+		)
 	}
 	return body, resp.Header.Get("Content-Type"), nil
 }
 
 // Helpers
 
-func buildMultipart(opts Options, filename string, data io.Reader) (*bytes.Buffer, string, error) {
+func buildMultipart(
+	opts Options, filename string, data io.Reader,
+) (*bytes.Buffer, string, error) {
 	buf := &bytes.Buffer{}
 	w := multipart.NewWriter(buf)
 

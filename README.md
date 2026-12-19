@@ -63,6 +63,8 @@ Options:
   -e, --encrypt          force client-side encryption
   -u, --plain            force no encryption
   -p, --permanent        store permanently on the self-hosted backend
+  -w, --share            share on the self-hosted backend as a public W code
+                         with a throwaway key, for anyone to fetch for 24h
   -c, --copy             copy the code even when output is redirected
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
@@ -89,12 +91,16 @@ Identity (no flags of their own):
   wcp get key            print the stored key
   wcp clear key          forget the stored key
   wcp set user <name>    store a username, checked against the configured
-                         wcp-host server if one is set (swcp add-user first)
+                         wcp-host server once a token is set too
   wcp get user           print the stored username
   wcp clear user         forget the stored username
   wcp set host <url>     store the wcp-host server to talk to
   wcp get host           print the stored host
   wcp clear host         forget the stored host
+  wcp set token <token>  store the wcp-host access token (swcp --add-user
+                         prints it); checked like set user
+  wcp get token          print the stored token
+  wcp clear token        forget the stored token
   wcp set crid <value>   store a <username>-<key> pair in one call
   wcp get crid           print username and key as <username>-<key>
   wcp clear crid         forget both username and key

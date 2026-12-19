@@ -12,7 +12,9 @@ import (
 
 func TestUploadCatboxSendsExpectedFields(t *testing.T) {
 	var gotReqtype, gotFilename string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter, r *http.Request,
+	) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			t.Fatalf("ParseMultipartForm: %v", err)
 		}
@@ -45,7 +47,9 @@ func TestUploadCatboxSendsExpectedFields(t *testing.T) {
 
 func TestUploadLitterboxSendsTimeField(t *testing.T) {
 	var gotTime string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter, r *http.Request,
+	) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			t.Fatalf("ParseMultipartForm: %v", err)
 		}
@@ -69,12 +73,15 @@ func TestUploadLitterboxSendsTimeField(t *testing.T) {
 }
 
 func TestUploadNonURLReplyIsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter, r *http.Request,
+	) {
 		w.Write([]byte("No file!"))
 	}))
 	defer srv.Close()
 
-	_, err := Upload(context.Background(), Options{Backend: code.Litterbox, Host: srv.URL},
+	opts := Options{Backend: code.Litterbox, Host: srv.URL}
+	_, err := Upload(context.Background(), opts,
 		"notes.txt", strings.NewReader("hello"))
 	if err == nil {
 		t.Fatal("Upload should fail on a non-URL reply")
@@ -85,7 +92,9 @@ func TestUploadNonURLReplyIsError(t *testing.T) {
 }
 
 func TestRetrieveSuccessAndFailure(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(
+		w http.ResponseWriter, r *http.Request,
+	) {
 		if r.URL.Path == "/missing" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -123,7 +132,8 @@ func TestDescribeReply(t *testing.T) {
 	if got := describeReply(""); got != "<empty response>" {
 		t.Errorf("describeReply(\"\") = %q", got)
 	}
-	html := "<html><head><title>Oops</title></head><body>Request ID: <code>abc123</code></body></html>"
+	html := "<html><head><title>Oops</title></head>" +
+		"<body>Request ID: <code>abc123</code></body></html>"
 	if got := describeReply(html); got != "HTML error page - Oops (request id abc123)" {
 		t.Errorf("describeReply(html) = %q", got)
 	}

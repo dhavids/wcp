@@ -33,13 +33,16 @@ func tailscaleNetwork(addr string) (string, []string, error) {
 	var notes []string
 	if _, err := exec.LookPath("tailscale"); err != nil {
 		notes = append(notes,
-			"tailscale not found -- install it: curl -fsSL https://tailscale.com/install.sh | sh")
+			"tailscale not found -- install it: "+
+				"curl -fsSL https://tailscale.com/install.sh | sh")
 		return addr, notes, nil
 	}
 
 	ip, err := tailscaleIP()
 	if err != nil || ip == "" {
-		notes = append(notes, "tailscale is installed but not connected -- run: tailscale up")
+		notes = append(
+			notes, "tailscale is installed but not connected -- run: tailscale up",
+		)
 		return addr, notes, nil
 	}
 
@@ -75,12 +78,13 @@ func domainNetwork(mode, addr string) (string, []string, error) {
 		return addr, nil, fmt.Errorf(
 			"server: -network domain needs -mode docker (bare metal isn't supported)")
 	}
-	notes := []string{
+	newAddr, notes, err := tailscaleNetwork(addr)
+	notes = append(notes,
 		"this box only needs to listen on the tailnet -- public exposure happens",
 		"on the VPS via deploy.sh, not here. Next: run deploy.sh on the VPS with",
 		"--host-ip <this box's tailscale ip> --domain <your domain>",
-	}
-	return addr, notes, nil
+	)
+	return newAddr, notes, err
 }
 
 func tailscaleIP() (string, error) {

@@ -31,7 +31,10 @@ func stdoutSink(data []byte) {
 // just lost.
 func clipboardSink(data []byte) {
 	if err := clipboard.Copy(string(data)); err != nil {
-		printWarn(fmt.Sprintf("could not reach the clipboard; install %s — printing instead", clipboard.Hint()))
+		printWarn(fmt.Sprintf(
+			"could not reach the clipboard; install %s — printing instead",
+			clipboard.Hint(),
+		))
 		emitText(data)
 		return
 	}
@@ -53,7 +56,9 @@ var shapeRE = regexp.MustCompile(`^[0-9a-zA-Z]{5,12}$`)
 // shaped like one, meaning the caller should fall through to uploading
 // it as text instead. An encrypted code that doesn't resolve is still
 // "handled" (ok=true) — it must not silently become an upload.
-func implicitRetrieve(f *Flags, candidate string, sink outputSink) (ok bool, exitCode int) {
+func implicitRetrieve(
+	f *Flags, candidate string, sink outputSink,
+) (ok bool, exitCode int) {
 	actual := candidate
 	encKey := ""
 	if i := strings.Index(candidate, "-"); i >= 0 {
@@ -110,7 +115,9 @@ func implicitRetrieve(f *Flags, candidate string, sink outputSink) (ok bool, exi
 
 // explicitRetrieve handles `wcp . <code|url>` and `<code|url> -o <file>`
 // — it never falls back to uploading, and errors loudly on a miss.
-func explicitRetrieve(f *Flags, target, retrievalKey, outFile string, sink outputSink) int {
+func explicitRetrieve(
+	f *Flags, target, retrievalKey, outFile string, sink outputSink,
+) int {
 	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
 		return retrieveURLTarget(f, target, retrievalKey, outFile, sink)
 	}
@@ -130,7 +137,9 @@ func explicitRetrieve(f *Flags, target, retrievalKey, outFile string, sink outpu
 
 	b, idFull, ok := code.DecodeCode(actual)
 	if !ok {
-		printError(fmt.Sprintf("'%s' is not a valid code (unknown prefix '%c')", target, actual[0]))
+		printError(fmt.Sprintf(
+			"'%s' is not a valid code (unknown prefix '%c')", target, actual[0],
+		))
 		return 1
 	}
 
@@ -153,7 +162,9 @@ func explicitRetrieve(f *Flags, target, retrievalKey, outFile string, sink outpu
 
 // Helpers
 
-func retrieveURLTarget(f *Flags, target, retrievalKey, outFile string, sink outputSink) int {
+func retrieveURLTarget(
+	f *Flags, target, retrievalKey, outFile string, sink outputSink,
+) int {
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
 
@@ -174,7 +185,9 @@ func retrieveURLTarget(f *Flags, target, retrievalKey, outFile string, sink outp
 // regardless, and so does a plain retrieval whose Content-Type isn't
 // text/* (matching retrieve_url's own ctype branch, since a plain
 // upload carries no wcp-name header to recover a filename from).
-func handleRetrievedBody(f *Flags, body []byte, explicitKey, outFile, contentType, url string, sink outputSink) int {
+func handleRetrievedBody(
+	f *Flags, body []byte, explicitKey, outFile, contentType, url string, sink outputSink,
+) int {
 	if explicitKey != "" {
 		return decryptAndEmit(f, explicitKey, body, outFile, sink)
 	}
@@ -193,7 +206,7 @@ func handleRetrievedBody(f *Flags, body []byte, explicitKey, outFile, contentTyp
 	}
 	if storedKey == "" {
 		printError("this upload is encrypted, but no key is set on this machine")
-		printError("run --set-key with the key from the machine that sent it")
+		printError("run wcp set key <key> with the key from the machine that sent it")
 		return 1
 	}
 	return decryptAndEmit(f, storedKey, body, outFile, sink)
@@ -214,7 +227,9 @@ func isEncryptedBody(body []byte) bool {
 // and -d both force a save even without a wcp-name header (there's
 // nothing to sink if the user explicitly asked for a file); either
 // way a save prints nothing but the resulting path.
-func decryptAndEmit(f *Flags, key string, body []byte, overrideOut string, sink outputSink) int {
+func decryptAndEmit(
+	f *Flags, key string, body []byte, overrideOut string, sink outputSink,
+) int {
 	plaintext, err := cipher.Decrypt(string(body), key)
 	if err != nil {
 		printError("could not decrypt — the key may be wrong or the upload corrupted")
@@ -249,7 +264,9 @@ func decryptAndEmit(f *Flags, key string, body []byte, overrideOut string, sink 
 // -o/-d force a save even for text/* content, same reasoning as
 // decryptAndEmit above. Callers have already ruled out the
 // encrypted-body case. A save prints nothing but the resulting path.
-func emitPlain(f *Flags, body []byte, overrideOut, contentType, url string, sink outputSink) int {
+func emitPlain(
+	f *Flags, body []byte, overrideOut, contentType, url string, sink outputSink,
+) int {
 	isText := strings.HasPrefix(contentType, "text/")
 	if overrideOut == "" && f.DownloadDir == "" && isText {
 		sink(body)
