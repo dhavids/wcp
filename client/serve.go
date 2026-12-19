@@ -201,7 +201,7 @@ func hostDataDir() (string, error) {
 	case "darwin":
 		home, err := realHome()
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("finding the home folder: %w", err)
 		}
 		return filepath.Join(home, "Library", "Application Support", "wcp", "host"), nil
 	}
@@ -215,8 +215,8 @@ func hostDataDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "wcp", "host"), nil
 }
 
-// realHome is the home folder of the person running wcp, also under sudo,
-// where the process's own home is root's.
+// realHome returns the home folder of the person running wcp: the sudo
+// user's when run under sudo.
 func realHome() (string, error) {
 	if name := os.Getenv("SUDO_USER"); name != "" && os.Geteuid() == 0 {
 		if u, err := user.Lookup(name); err == nil {

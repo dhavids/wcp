@@ -62,17 +62,21 @@ Register-ScheduledTask -TaskName %s -Action $a -Trigger $t -Principal $p `+
 	}
 	// Installs from before used a login entry instead
 	if err := removeServeRunValue(); err != nil {
-		return err
+		return fmt.Errorf("removing the old login entry: %w", err)
 	}
 	stopServe(dataDir)
-	return powershell("Start-ScheduledTask -TaskName " + psQuote(serveTaskName))
+	err = powershell("Start-ScheduledTask -TaskName " + psQuote(serveTaskName))
+	if err != nil {
+		return fmt.Errorf("starting the start-up task: %w", err)
+	}
+	return nil
 }
 
 // removeServeAutostart deletes the start-up task, and the login entry
 // older installs used, and stops the server.
 func removeServeAutostart(dataDir string) error {
 	if err := removeServeRunValue(); err != nil {
-		return err
+		return fmt.Errorf("removing the old login entry: %w", err)
 	}
 	script := fmt.Sprintf(`$t = Get-ScheduledTask -TaskName %s -ErrorAction SilentlyContinue
 if ($t) { Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Stop }
@@ -91,14 +95,15 @@ func serveAutostartNote() string {
 	return ""
 }
 
+// removeServeRunValue deletes the Run key entry older installs used.
 func removeServeRunValue() error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKeyPath, registry.SET_VALUE)
 	if err != nil {
-		return err
+		return fmt.Errorf("opening the Run key: %w", err)
 	}
 	defer k.Close()
 	if err := k.DeleteValue(serveRunName); err != nil && err != registry.ErrNotExist {
-		return err
+		return fmt.Errorf("deleting %s from the Run key: %w", serveRunName, err)
 	}
 	return nil
 }

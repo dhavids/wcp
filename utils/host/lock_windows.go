@@ -2,6 +2,7 @@ package host
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -20,10 +21,19 @@ func lockFile(f *os.File) error {
 	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
 		return errLocked
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("LockFileEx: %w", err)
+	}
+	return nil
 }
 
 // addrInUse reports whether a listen error means the port is taken.
 func addrInUse(err error) bool {
 	return errors.Is(err, windows.WSAEADDRINUSE)
+}
+
+// addrNotReady reports whether a listen error means the address is not
+// on this machine (yet).
+func addrNotReady(err error) bool {
+	return errors.Is(err, windows.WSAEADDRNOTAVAIL)
 }

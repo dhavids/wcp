@@ -16,7 +16,7 @@ func TestRenderComposeFile(t *testing.T) {
 		"container_name: wcp",
 		`["-data-dir", "/data", "-addr", ":8081"]`,
 		"wcp-data:/data",
-		`- "8081:8081"`,
+		"network_mode: host",
 	} {
 		if !contains(compose, want) {
 			t.Fatalf("expected compose file to contain %q, got:\n%s", want, compose)
@@ -24,9 +24,9 @@ func TestRenderComposeFile(t *testing.T) {
 	}
 }
 
-func TestRenderComposeFilePublishesOnBindIP(t *testing.T) {
+func TestRenderComposeFileListensOnBindIP(t *testing.T) {
 	compose := renderComposeFile("wcp", "100.64.0.5:8081", "")
-	for _, want := range []string{`- "100.64.0.5:8081:8081"`, `"-addr", ":8081"`} {
+	for _, want := range []string{"network_mode: host", `"-addr", "100.64.0.5:8081"`} {
 		if !contains(compose, want) {
 			t.Fatalf("expected compose file to contain %q, got:\n%s", want, compose)
 		}

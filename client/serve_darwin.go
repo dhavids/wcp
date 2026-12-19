@@ -47,18 +47,55 @@ func installServeAutostart(execPath string, args []string, dataDir string) error
 
 	agent, err := serveAgentPath()
 	if err != nil {
-		return err
+		return fmt.Errorf("finding the old LaunchAgent: %w", err)
 	}
 	exec.Command("launchctl", "bootout", "gui/"+owner.Uid+"/"+serveAgentLabel).Run()
 	if err := os.Remove(agent); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("removing %s: %w", agent, err)
 	}
 
-	plist := renderServePlist(execPath, args, dataDir, owner.Username)
+	var argXML strings.Builder
+	for _, a := range append([]string{execPath}, args...) {
+		fmt.Fprintf(&argXML, "\t\t<string>%s</string>\n", html.EscapeString(a))
+	}
+	logPath := html.EscapeString(filepath.Join(dataDir, "serve.log"))
+	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+	"http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>%s</string>
+	<key>UserName</key>
+	<string>%s</string>
+	<key>ProgramArguments</key>
+	<array>
+%s	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>%s</string>
+	<key>StandardErrorPath</key>
+	<string>%s</string>
+</dict>
+</plist>
+`, serveAgentLabel, html.EscapeString(owner.Username), argXML.String(),
+		logPath, logPath)
 	if err := os.WriteFile(serveDaemonPath, []byte(plist), 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", serveDaemonPath, err)
 	}
-	return launchctlLoad(serveDaemonPath)
+
+	exec.Command("launchctl", "unload", serveDaemonPath).Run()
+	out, err := exec.Command("launchctl", "load", "-w", serveDaemonPath).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("launchctl load: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // removeServeAutostart unloads and deletes the LaunchDaemon (which needs
@@ -66,7 +103,7 @@ func installServeAutostart(execPath string, args []string, dataDir string) error
 func removeServeAutostart(_ string) error {
 	path, err := serveAgentPath()
 	if err != nil {
-		return err
+		return fmt.Errorf("finding the old LaunchAgent: %w", err)
 	}
 	exec.Command("launchctl", "unload", "-w", path).Run()
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -91,59 +128,11 @@ func serveAutostartNote() string {
 	return ""
 }
 
-// renderServePlist builds the launchd job for `wcp serve`, run as
-// userName and logging to serve.log in dataDir.
-func renderServePlist(execPath string, args []string, dataDir, userName string) string {
-	var argXML strings.Builder
-	for _, a := range append([]string{execPath}, args...) {
-		fmt.Fprintf(&argXML, "\t\t<string>%s</string>\n", html.EscapeString(a))
-	}
-	runAs := ""
-	if userName != "" {
-		runAs = fmt.Sprintf("\t<key>UserName</key>\n\t<string>%s</string>\n",
-			html.EscapeString(userName))
-	}
-	logPath := html.EscapeString(filepath.Join(dataDir, "serve.log"))
-	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-	"http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key>
-	<string>%s</string>
-%s	<key>ProgramArguments</key>
-	<array>
-%s	</array>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>KeepAlive</key>
-	<dict>
-		<key>SuccessfulExit</key>
-		<false/>
-	</dict>
-	<key>StandardOutPath</key>
-	<string>%s</string>
-	<key>StandardErrorPath</key>
-	<string>%s</string>
-</dict>
-</plist>
-`, serveAgentLabel, runAs, argXML.String(), logPath, logPath)
-}
-
-// launchctlLoad (re)loads the job at path and enables it.
-func launchctlLoad(path string) error {
-	exec.Command("launchctl", "unload", path).Run()
-	out, err := exec.Command("launchctl", "load", "-w", path).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("launchctl load: %s", strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
+// serveAgentPath is where older installs put the LaunchAgent.
 func serveAgentPath() (string, error) {
 	home, err := realHome()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("finding the home folder: %w", err)
 	}
 	return filepath.Join(home, "Library", "LaunchAgents", serveAgentLabel+".plist"), nil
 }

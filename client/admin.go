@@ -162,7 +162,8 @@ func parseAdminTarget(args []string) ([]string, adminTarget, error) {
 }
 
 // findAdminTarget looks for a running Docker container named wcp, then
-// a setup.sh install, and otherwise uses this user's wcp serve data.
+// this user's wcp serve data, then a setup.sh install, and otherwise
+// uses (and creates) this user's wcp serve data.
 func findAdminTarget() (adminTarget, error) {
 	if _, err := exec.LookPath("docker"); err == nil {
 		out, err := exec.Command("docker", "ps", "--filter", "name=^wcp$",
@@ -171,15 +172,19 @@ func findAdminTarget() (adminTarget, error) {
 			return adminTarget{container: "wcp"}, nil
 		}
 	}
+	dir, err := hostDataDir()
+	if err != nil {
+		return adminTarget{}, fmt.Errorf("finding the wcp serve data: %w", err)
+	}
+	// Your own wcp serve data comes before a system install beside it
+	if _, err := os.Stat(dir); err == nil {
+		return adminTarget{dataDir: dir}, nil
+	}
 	if runtime.GOOS == "linux" {
 		if _, err := os.Lstat(bareDataDir); err == nil {
 			target := adminTarget{dataDir: bareDataDir, system: true}
 			return target, target.check()
 		}
-	}
-	dir, err := hostDataDir()
-	if err != nil {
-		return adminTarget{}, fmt.Errorf("finding the wcp serve data: %w", err)
 	}
 	return adminTarget{dataDir: dir}, nil
 }

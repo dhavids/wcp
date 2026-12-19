@@ -95,8 +95,13 @@ func runServe(args []string) int {
 		return 1
 	}
 
+	ln, err := listenWhenReady(*addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	log.Printf("server: listening on %s (data dir %s)", *addr, *dataDir)
-	if err := http.ListenAndServe(*addr, mux); err != nil {
+	if err := http.Serve(ln, mux); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

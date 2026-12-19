@@ -20,10 +20,10 @@ func installServeAutostart(execPath string, args []string, _ string) error {
 	exec.Command("loginctl", "enable-linger").Run()
 	dir, err := systemdUserDir()
 	if err != nil {
-		return err
+		return fmt.Errorf("finding the systemd user folder: %w", err)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 
 	words := []string{strconv.Quote(execPath)}
@@ -41,13 +41,16 @@ WantedBy=default.target
 `, strings.Join(words, " "))
 	path := filepath.Join(dir, serveUnitName)
 	if err := os.WriteFile(path, []byte(unit), 0o644); err != nil {
-		return err
+		return fmt.Errorf("writing %s: %w", path, err)
 	}
 
 	if err := systemctlUser("daemon-reload"); err != nil {
-		return err
+		return fmt.Errorf("loading the unit: %w", err)
 	}
-	return systemctlUser("enable", "--now", serveUnitName)
+	if err := systemctlUser("enable", "--now", serveUnitName); err != nil {
+		return fmt.Errorf("starting the unit: %w", err)
+	}
+	return nil
 }
 
 // removeServeAutostart stops and deletes the systemd user unit.

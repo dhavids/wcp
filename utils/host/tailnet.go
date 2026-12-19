@@ -65,19 +65,39 @@ func Serve(dataDir, listenHost string, port int) error {
 		waiting = false
 
 		addr := net.JoinHostPort(ip, strconv.Itoa(port))
-		ln, err := net.Listen("tcp", addr)
-		if addrInUse(err) {
-			return fmt.Errorf("server: %w: %d on %s belongs to another program",
-				ErrPortInUse, port, ip)
-		}
+		ln, err := listenWhenReady(addr)
 		if err != nil {
-			log.Printf("server: %v", err)
-			time.Sleep(retryDelay)
-			continue
+			return err
 		}
 		log.Printf("server: listening on %s (data dir %s)", addr, dataDir)
 		err = http.Serve(ln, mux)
 		log.Printf("server: %v", fmt.Errorf("stopped listening on %s: %w", addr, err))
+		time.Sleep(retryDelay)
+	}
+}
+
+// Helpers
+
+// listenWhenReady listens on addr, waiting while its address is not on
+// this machine yet (Tailscale still starting at boot, say). It returns
+// ErrPortInUse when another program has the port.
+func listenWhenReady(addr string) (net.Listener, error) {
+	waiting := false
+	for {
+		ln, err := net.Listen("tcp", addr)
+		switch {
+		case err == nil:
+			return ln, nil
+		case addrInUse(err):
+			return nil, fmt.Errorf("server: %w: %s belongs to another program",
+				ErrPortInUse, addr)
+		case !addrNotReady(err):
+			return nil, fmt.Errorf("server: listening on %s: %w", addr, err)
+		}
+		if !waiting {
+			log.Printf("server: waiting for %s to come up on this machine", addr)
+			waiting = true
+		}
 		time.Sleep(retryDelay)
 	}
 }

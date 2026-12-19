@@ -4,6 +4,7 @@ package host
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 )
@@ -17,10 +18,19 @@ func lockFile(f *os.File) error {
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return errLocked
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("flock: %w", err)
+	}
+	return nil
 }
 
 // addrInUse reports whether a listen error means the port is taken.
 func addrInUse(err error) bool {
 	return errors.Is(err, syscall.EADDRINUSE)
+}
+
+// addrNotReady reports whether a listen error means the address is not
+// on this machine (yet).
+func addrNotReady(err error) bool {
+	return errors.Is(err, syscall.EADDRNOTAVAIL)
 }
