@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"bufio"
@@ -13,7 +13,6 @@ const (
 	setupUnitPath    = "./wcp-server.service"
 	setupComposePath = "./docker-compose.yml"
 	setupDockerfile  = "./Dockerfile"
-	setupSwcpPath    = "./swcp"
 	defaultContainer = "wcp"
 	releaseImage     = "ghcr.io/dhavids/wcp-server"
 )
@@ -117,23 +116,17 @@ func setupBareMetal(dataDir, addr string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	swcp := renderSwcpBareMetal(execPath, dataDir)
-	if err := os.WriteFile(setupSwcpPath, []byte(swcp), 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-
-	fmt.Printf("bare metal setup written: %s, %s\n\n", setupUnitPath, setupSwcpPath)
+	fmt.Printf("bare metal setup written: %s\n\n", setupUnitPath)
 	fmt.Println("Next steps:")
 	fmt.Printf("  sudo cp %s /etc/systemd/system/\n", setupUnitPath)
 	fmt.Println("  sudo systemctl daemon-reload")
 	fmt.Println("  sudo systemctl enable --now wcp-server")
-	fmt.Printf("  sudo cp %s /usr/local/bin/swcp\n", setupSwcpPath)
+	printAdminSteps(true)
 	return 0
 }
 
 func setupDocker(addr, container, image string) int {
-	written := []string{setupComposePath, setupSwcpPath}
+	written := []string{setupComposePath}
 	if image == "" {
 		err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644)
 		if err != nil {
@@ -147,12 +140,6 @@ func setupDocker(addr, container, image string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	swcp := renderSwcpDocker(container)
-	if err := os.WriteFile(setupSwcpPath, []byte(swcp), 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-
 	fmt.Printf("docker setup written: %s\n\n", strings.Join(written, ", "))
 	fmt.Println("Next steps:")
 	if image == "" {
@@ -160,6 +147,21 @@ func setupDocker(addr, container, image string) int {
 	} else {
 		fmt.Println("  docker compose pull && docker compose up -d")
 	}
-	fmt.Printf("  sudo cp %s /usr/local/bin/swcp\n", setupSwcpPath)
+	printAdminSteps(false)
 	return 0
+}
+
+// printAdminSteps prints how to add users once the server runs: the
+// wcp client on this machine finds the install by itself.
+func printAdminSteps(sudo bool) {
+	wcp := "wcp"
+	if sudo {
+		wcp = `sudo "$(command -v wcp)"`
+	}
+	fmt.Println()
+	fmt.Println("Then add users with the wcp client on this machine:")
+	fmt.Println("  curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/" +
+		"install.sh | bash")
+	fmt.Printf("  %s add <name> --host <address devices use>\n", wcp)
+	fmt.Printf("  %s admin users\n", wcp)
 }

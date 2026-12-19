@@ -56,6 +56,10 @@ func maybeHealHotkeyDaemon() {
 	if daemonRunning() {
 		return
 	}
+	// wcp stop client keeps it stopped until the next login
+	if _, err := os.Stat(hotkeyStoppedPath()); err == nil {
+		return
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return
@@ -108,6 +112,10 @@ func runHotkeyDaemonMode() int {
 		os.Stdout = f
 		os.Stderr = f
 	}
+	// Record this daemon however it was started, and end any earlier stop
+	os.MkdirAll(hotkeyStateDir(), 0o700)
+	os.WriteFile(hotkeyPidPath(), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	os.Remove(hotkeyStoppedPath())
 
 	combos, err := enabledCombos()
 	if err != nil {
@@ -424,6 +432,11 @@ func hotkeyLogPath() string {
 	return filepath.Join(hotkeyStateDir(), "hotkey.log")
 }
 
+// hotkeyStoppedPath marks the daemon as stopped by wcp stop client.
+func hotkeyStoppedPath() string {
+	return filepath.Join(hotkeyStateDir(), "hotkey.stopped")
+}
+
 // startDaemonBackground launches exePath --hotkey-daemon detached from
 // this process, recording its pid so stopRunningDaemon can find it
 // later. No OS-specific code needed — os/exec and os.Process.Kill
@@ -439,7 +452,7 @@ func startDaemonBackground(exePath string) error {
 	return os.WriteFile(hotkeyPidPath(), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 }
 
-// stopRunningDaemon best-effort kills whatever pid was last recorded;
+// stopRunningDaemon best-effort stops whatever pid was last recorded;
 // errors are swallowed since "nothing was running" is a normal case,
 // not a failure of set hotkey off.
 func stopRunningDaemon() {
@@ -447,11 +460,8 @@ func stopRunningDaemon() {
 	if err != nil {
 		return
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err == nil {
-		if proc, err := os.FindProcess(pid); err == nil {
-			proc.Kill()
-		}
+	if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+		terminate(pid)
 	}
 	os.Remove(hotkeyPidPath())
 }

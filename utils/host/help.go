@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"bytes"
@@ -27,6 +27,10 @@ var subcommands = []subcommand{
 	},
 	{
 		"--new-token <name>", "replace a user's access token and print the new one",
+		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
+	},
+	{
+		"--list-users", "list users with their storage use and cap",
 		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
 	},
 	{

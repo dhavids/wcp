@@ -18,8 +18,7 @@ type quotaData struct {
 // Public functions
 
 // SetQuota overrides user's total storage cap — raised or lowered,
-// both directions are valid. Backs `server --set-quota`, which
-// `swcp set-quota` forwards into.
+// both directions are valid. Backs `server --set-quota`.
 func (s *Store) SetQuota(user string, maxBytes int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

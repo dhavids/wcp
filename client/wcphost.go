@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -11,9 +12,7 @@ import (
 )
 
 // resolveWcpHost picks the wcp-host endpoint to talk to: --host wins,
-// else the stored default (`wcp set host <url>`), else an error —
-// there's no public default the way catbox/litterbox have one, since
-// this is self-hosted.
+// else the stored default (`wcp set host <url>`), else an error.
 func resolveWcpHost(f *Flags) (string, error) {
 	if f.Host != "" {
 		return f.Host, nil
@@ -57,8 +56,8 @@ func requireStoredLogin() (user, token string, err error) {
 	}
 	if token == "" {
 		return "", "", fmt.Errorf(
-			"no access token configured — run wcp set token <token> " +
-				"(swcp --add-user prints it)",
+			"not signed in — run wcp join <line> with a join line from " +
+				"wcp add or wcp invite",
 		)
 	}
 	return user, token, nil
@@ -78,7 +77,7 @@ func tokenFor(user string) string {
 // runTokenVerb handles `wcp get/set/clear token`.
 func runTokenVerb(verb string, rest []string) int {
 	if verb == "set" && len(rest) != 1 {
-		printError("set token needs exactly one token (from swcp --add-user)")
+		printError("set token needs exactly one token")
 		return 1
 	}
 	if verb != "set" && len(rest) > 0 {
@@ -151,7 +150,7 @@ func checkLogin(user, token string) int {
 	if !ok {
 		printError(fmt.Sprintf(
 			"%s rejected user %q with this token — check both, or reissue it "+
-				"there (swcp --new-token %s)", host, user, user,
+				"there (wcp admin reset %s)", host, user, user,
 		))
 		return 1
 	}
@@ -224,13 +223,11 @@ func doClearHost() int {
 }
 
 // looksLikeWcpHostTarget reports whether actual (already split off
-// any "-key" suffix) addresses a wcp-host code — either explicitly
-// ("<user>/<code>", unambiguous since a catbox/litterbox code never
-// contains "/") or a bare P/T/W code, resolved against the stored
-// default user.
+// any "-key" suffix) addresses a wcp-host code, either as
+// "<user>/<code>" or as a bare code resolved against the stored user.
 func looksLikeWcpHostTarget(actual string) bool {
-	_, bareCode, hasUser := code.SplitWcpHostCode(actual)
-	return hasUser || code.IsWcpHostCode(bareCode)
+	_, bareCode, _ := code.SplitWcpHostCode(actual)
+	return code.IsWcpHostCode(bareCode)
 }
 
 // resolveWcpHostTarget splits actual into the user+code a wcp-host
@@ -238,6 +235,7 @@ func looksLikeWcpHostTarget(actual string) bool {
 // resolved against the stored default user.
 func resolveWcpHostTarget(actual string) (user, bareCode string, err error) {
 	user, bareCode, hasUser := code.SplitWcpHostCode(actual)
+	bareCode = strings.ToLower(bareCode)
 	if hasUser {
 		return user, bareCode, nil
 	}
@@ -248,31 +246,49 @@ func resolveWcpHostTarget(actual string) (user, bareCode string, err error) {
 	return user, bareCode, nil
 }
 
-// retrieveWcpHostCode fetches a P/T/W code from the configured
+// retrieveWcpHostCode fetches a p/t/s code from the configured
 // wcp-host server, then hands the body through the same decrypt/
 // plain decision every other retrieval uses.
 func retrieveWcpHostCode(f *Flags, actual, encKey, outFile string, sink outputSink) int {
+	_, exitCode := fetchWcpHostCode(f, actual, encKey, outFile, sink, false)
+	return exitCode
+}
+
+// fetchWcpHostCode retrieves actual and hands it on like
+// retrieveWcpHostCode. With missOK, a code the server doesn't have
+// returns found=false and prints nothing, so the caller can treat the
+// word as text instead.
+func fetchWcpHostCode(
+	f *Flags, actual, encKey, outFile string, sink outputSink, missOK bool,
+) (found bool, exitCode int) {
 	host, err := resolveWcpHost(f)
 	if err != nil {
 		printError(err.Error())
-		return 1
+		return true, 1
 	}
 	user, bareCode, err := resolveWcpHostTarget(actual)
 	if err != nil {
 		printError(err.Error())
-		return 1
+		return true, 1
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
 	body, err := backend.RetrieveWcpHost(ctx, host, user, tokenFor(user), bareCode)
-	if err != nil {
+	if missOK && errors.Is(err, backend.ErrNotFound) {
+		return false, 0
+	}
+	if errors.Is(err, backend.ErrNotFound) {
 		printError(fmt.Sprintf("no such code '%s/%s'", user, bareCode))
-		return 1
+		return true, 1
+	}
+	if err != nil {
+		printError(err.Error())
+		return true, 1
 	}
 
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/" + bareCode
-	return handleRetrievedBody(f, body, encKey, outFile, "text/plain", url, sink)
+	return true, handleRetrievedBody(f, body, encKey, outFile, "text/plain", url, sink)
 }
 
 // retrieveWcpHostBuffer fetches user's single buffer slot —

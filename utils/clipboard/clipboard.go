@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"unicode/utf16"
 )
 
 // ErrNoTool means no usable clipboard tool was found for this session —
@@ -22,7 +23,12 @@ var ErrNoTool = errors.New("clipboard: no usable clipboard tool found")
 // Copy writes text to the OS clipboard.
 func Copy(text string) error {
 	if runtime.GOOS == "windows" {
-		return runPipe("clip", nil, text)
+		// clip.exe reads the console code page unless given UTF-16 with a BOM
+		data := []byte{0xFF, 0xFE}
+		for _, u := range utf16.Encode([]rune(text)) {
+			data = append(data, byte(u), byte(u>>8))
+		}
+		return runPipe("clip", nil, string(data))
 	}
 	return copyPOSIX(text)
 }
@@ -31,25 +37,27 @@ func Copy(text string) error {
 func Paste() (string, error) {
 	if runtime.GOOS == "windows" {
 		return runCapture(
-			"powershell", []string{"-NoProfile", "-Command", "Get-Clipboard -Raw"},
+			"powershell", []string{"-NoProfile", "-Command",
+				"[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; " +
+					"Get-Clipboard -Raw"},
 		)
 	}
 	return pastePOSIX()
 }
 
-// Hint names what to install for the current session, for an error
-// message when no tool was found.
+// Hint says how to make the clipboard reachable in this session, for an
+// error message when it could not be used.
 func Hint() string {
 	if runtime.GOOS == "windows" {
-		return "clip.exe (ships with Windows)"
+		return "run it in a window on the Windows desktop, not over SSH"
 	}
 	if hasDisplay("WAYLAND_DISPLAY") {
-		return "wl-clipboard"
+		return "install wl-clipboard"
 	}
 	if hasDisplay("DISPLAY") {
-		return "xclip"
+		return "install xclip"
 	}
-	return "a clipboard tool, but this session has no display"
+	return "this session has no display"
 }
 
 // Helpers

@@ -451,9 +451,10 @@ func GenKey(n int) (string, error) {
 	return string(key), nil
 }
 
-// AppendBuffer appends an entry, separated by two blank lines from
-// anything already there.
+// AppendBuffer appends an entry, without its trailing line breaks, separated
+// by two blank lines from anything already there.
 func AppendBuffer(text string) error {
+	text = strings.TrimRight(text, "\r\n")
 	path := BufferPath()
 	info, statErr := os.Stat(path)
 	hasContent := statErr == nil && info.Size() > 0
@@ -544,12 +545,22 @@ func xdgConfigHome() string {
 	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
 		return v
 	}
-	return filepath.Join(os.Getenv("HOME"), ".config")
+	return filepath.Join(homeDir(), ".config")
 }
 
 func xdgCacheHome() string {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return v
 	}
-	return filepath.Join(os.Getenv("HOME"), ".cache")
+	return filepath.Join(homeDir(), ".cache")
+}
+
+// homeDir returns the user's home folder; Windows often has no $HOME,
+// and os.UserHomeDir reads %USERPROFILE% there.
+func homeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return os.Getenv("HOME")
+	}
+	return home
 }

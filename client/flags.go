@@ -6,16 +6,13 @@ import (
 	"strconv"
 	"strings"
 
-	"wcp/utils/code"
 	"wcp/utils/config"
 )
 
 // Flags holds every parsed command-line option plus the leftover
 // positional arguments, mirroring the bash client's global flag set.
 type Flags struct {
-	Backend      code.Backend
 	Host         string
-	LBHours      int
 	Copy         bool
 	NoCopy       bool
 	OutFile      string
@@ -54,18 +51,27 @@ Usage:
   wcp <code|url> -o <file>       retrieve and save under a chosen name
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
   wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
+  wcp serve [--install|--uninstall] [--host <ip>] [--port N]
+                                 host a server on this machine's tailnet IP,
+                                 or on --host; --install starts it with the
+                                 machine (admin shell on Windows, sudo on macOS)
+  wcp add <user> [--login]       on the server: create a user, print a join line
+  wcp admin users|reset|quota|retention   on the server: manage users
+  wcp join <line>                sign this device in with a join line
+  wcp invite                     print a join line for another of your devices
+  wcp invite --web               print a link that signs a browser in
+  wcp stop [server|client]       stop this machine's server, hotkey daemon,
+                                 or both
 
 Options:
-  -b, --backend <name>   catbox (default), litterbox, or wcphost (-b w);
-                         -b c / -b l also work
-      --host <url>       override the backend endpoint, or the fetch host
-  -t, --time <hours>     litterbox expiry, rounds up to 1/12/24/72 (default 1)
+      --host <url>       use this wcp-host server instead of the stored one
   -e, --encrypt          force client-side encryption
   -u, --plain            force no encryption
   -p, --permanent        store permanently on the self-hosted backend
-  -w, --share            share on the self-hosted backend as a public W code
+  -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
-  -c, --copy             copy the code even when output is redirected
+  -c, --clipboard        upload the clipboard contents (takes no arguments)
+      --copy             copy the code even when output is redirected
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
   -l, --link             print the full URL instead of the short code
@@ -78,8 +84,7 @@ Options:
       --update           self-update to the latest release; from a repo
                          clone (./wcp --update), copies this build instead
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
-      --version          print this build's version
-  -v, --paste            upload the clipboard contents (takes no arguments)
+  -v, --version          print this build's version
   -z, --no-stored-key    ignore the stored key for this run
   -d, --download-dir <dir>  save a retrieved file here instead of the
                          default (created if missing; falls back to the
@@ -98,8 +103,8 @@ Identity (no flags of their own):
   wcp set host <url>     store the wcp-host server to talk to
   wcp get host           print the stored host
   wcp clear host         forget the stored host
-  wcp set token <token>  store the wcp-host access token (swcp --add-user
-                         prints it); checked like set user
+  wcp set token <token>  store the wcp-host access token (wcp join sets
+                         it for you); checked like set user
   wcp get token          print the stored token
   wcp clear token        forget the stored token
   wcp set crid <value>   store a <username>-<key> pair in one call
@@ -117,7 +122,7 @@ Identity (no flags of their own):
   wcp clear hotkey       reset both combos to their defaults
   wcp get history [n]    show the last n logged commands (default 5)
 
-Env: WCP_BACKEND, WCP_TIME (whole hours), WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1
+Env: WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1
 `
 
 // Public functions
@@ -127,10 +132,9 @@ Env: WCP_BACKEND, WCP_TIME (whole hours), WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=
 // flag always wins over its matching env var.
 func ParseArgs(args []string) (*Flags, error) {
 	f := &Flags{
-		Backend: envBackend(),
-		LBHours: envInt("WCP_TIME", 1),
-		NoCopy:  os.Getenv("WCP_NO_COPY") == "1",
-		KeyLen:  envInt("WCP_KEY_LEN", config.DefaultKeyLen),
+		Plain:  os.Getenv("WCP_PLAIN") == "1",
+		NoCopy: os.Getenv("WCP_NO_COPY") == "1",
+		KeyLen: envInt("WCP_KEY_LEN", config.DefaultKeyLen),
 	}
 
 	i := 0
@@ -154,29 +158,13 @@ func ParseArgs(args []string) (*Flags, error) {
 		}
 
 		switch name {
-		case "-b", "--backend":
-			v, err := next()
-			if err != nil {
-				return nil, err
-			}
-			f.Backend = normalizeBackend(v)
 		case "--host":
 			v, err := next()
 			if err != nil {
 				return nil, err
 			}
 			f.Host = v
-		case "-t", "--time":
-			v, err := next()
-			if err != nil {
-				return nil, err
-			}
-			n, convErr := strconv.Atoi(strings.TrimSuffix(v, "h"))
-			if convErr != nil {
-				return nil, fmt.Errorf("-t takes a whole number of hours, 1 to 72")
-			}
-			f.LBHours = n
-		case "-c", "--copy":
+		case "--copy":
 			f.Copy = true
 		case "-n", "--no-copy":
 			f.NoCopy = true
@@ -202,14 +190,14 @@ func ParseArgs(args []string) (*Flags, error) {
 				return nil, fmt.Errorf("--key-len must be a whole number from 12 to 64")
 			}
 			f.KeyLen = n
-		case "-v", "--paste":
+		case "-c", "--clipboard":
 			f.Paste = true
 		case "-h", "--help":
 			f.Help = true
 		case "-e", "--encrypt":
-			f.Encrypt = true
+			f.Encrypt, f.Plain = true, false
 		case "-u", "--plain":
-			f.Plain = true
+			f.Encrypt, f.Plain = false, true
 		case "-p", "--permanent":
 			f.Permanent = true
 		case "-w", "--share":
@@ -228,7 +216,7 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.Full = true
 		case "--update":
 			f.Update = true
-		case "--version":
+		case "-v", "--version":
 			f.Version = true
 		case "--uninstall":
 			f.Uninstall = true
@@ -261,26 +249,6 @@ func splitInline(arg string) (name, value string, ok bool) {
 		return arg[:i], arg[i+1:], true
 	}
 	return arg, "", false
-}
-
-func normalizeBackend(v string) code.Backend {
-	switch v {
-	case "c", "catbox":
-		return code.Catbox
-	case "l", "litterbox":
-		return code.Litterbox
-	case "w", "wcphost", "wcp-host":
-		return code.WcpHost
-	default:
-		return code.Backend(v)
-	}
-}
-
-func envBackend() code.Backend {
-	if v := os.Getenv("WCP_BACKEND"); v != "" {
-		return normalizeBackend(v)
-	}
-	return code.Catbox
 }
 
 func envInt(name string, fallback int) int {

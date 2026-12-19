@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"fmt"
@@ -34,8 +34,7 @@ func readRetention(dataDir string) (time.Duration, error) {
 }
 
 // writeRetention stores window as the server-wide retention setting —
-// backs `server --set-retention`, which `swcp set-retention` forwards
-// into.
+// backs `server --set-retention`.
 func writeRetention(dataDir string, window time.Duration) error {
 	path := retentionPath(dataDir)
 	if err := os.WriteFile(path, []byte(window.String()), 0o600); err != nil {

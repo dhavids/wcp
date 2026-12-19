@@ -1,9 +1,10 @@
-package main
+package host
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,10 +14,12 @@ import (
 	"wcp/utils/index"
 )
 
-// maxUploadBytes is wcp-host's own per-upload cap (750MB) — separate
-// from catbox's 100MB cap, which the client enforces against catbox
-// directly; this server only ever handles wcp-host uploads.
+// maxUploadBytes is wcp-host's per-upload cap (750MB).
 const maxUploadBytes = 750 << 20
+
+// maxInviteBytes caps an encrypted join bundle, which holds a few short
+// strings.
+const maxInviteBytes = 64 << 10
 
 // api wires the index.Store and the data directory the handlers need
 // to reach blob storage and server-wide config alongside it.
@@ -40,6 +43,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{user}/exists", a.handleExists)
 	mux.HandleFunc("GET /{user}/buffer", a.handleBuffer)
 	mux.HandleFunc("GET /{user}/check", a.handleCheck)
+	mux.HandleFunc("POST /{user}/invite", a.handleInvite)
+	mux.HandleFunc("GET /{user}/join/{code}", a.handleJoin)
+	a.browserRoutes(mux)
+	a.webRoutes(mux)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
 }
 
@@ -47,8 +54,7 @@ func (a *api) routes(mux *http.ServeMux) {
 
 // handleUpload stores an upload under the mode its "mode" field
 // names (buffer/permanent/temp), returning the assigned code as the
-// plain-text body — never anything else, matching catbox/litterbox's
-// own reply shape.
+// plain-text body and nothing else.
 func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -153,6 +159,44 @@ func (a *api) addEntry(user, mode string, entry index.Entry) (string, error) {
 	}
 }
 
+// handleInvite stores the request body (an encrypted join bundle) as
+// the user's one live invite and replies with its join code.
+func (a *api) handleInvite(w http.ResponseWriter, r *http.Request) {
+	user := r.PathValue("user")
+	if !a.authorized(w, r, user) {
+		return
+	}
+	bundle, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInviteBytes))
+	if err != nil {
+		http.Error(w, "server: invite too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	code, err := a.store.InviteSet(user, bundle, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Write([]byte(code))
+}
+
+// handleJoin hands out a join bundle once. It needs no token: the
+// joining device has none yet, and the bundle is encrypted with a key
+// only the join line carries.
+func (a *api) handleJoin(w http.ResponseWriter, r *http.Request) {
+	user, code := r.PathValue("user"), r.PathValue("code")
+	bundle, ok, err := a.store.InviteTake(user, code, time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "server: no such join code", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Write(bundle)
+}
+
 // handleExists backs `wcp set user`'s round-trip check: 200 when the
 // user exists and the request carries their token, 401 otherwise.
 func (a *api) handleExists(w http.ResponseWriter, r *http.Request) {
@@ -183,11 +227,15 @@ func (a *api) handleBuffer(w http.ResponseWriter, r *http.Request) {
 
 // handleRetrieve serves a permanent or temporary upload by its full
 // code — a flat lookup, dispatched on the code's leading letter, with
-// no slot-math re-derivation for a "T" code. Only "W" codes are
-// public; the rest need the owner's token.
+// no slot-math re-derivation for a "T" code. Only "S" (share) codes
+// are public; the rest need the owner's token.
 func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
+	if wantsPage(r) {
+		servePage(w, r)
+		return
+	}
 	user, code := r.PathValue("user"), r.PathValue("code")
-	if !strings.HasPrefix(code, "W") && !a.authorized(w, r, user) {
+	if !strings.HasPrefix(code, "s") && !a.authorized(w, r, user) {
 		return
 	}
 
@@ -276,18 +324,27 @@ func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {
 }
 
 // lookup resolves code against whichever store its leading letter
-// names.
+// names. Codes issued before codes were lowercase start with a capital,
+// so a miss is retried that way.
 func (a *api) lookup(user, code string) (index.Entry, bool, error) {
-	switch {
-	case strings.HasPrefix(code, "P"):
+	entry, ok, err := a.lookupExact(user, code)
+	if ok || err != nil || code == "" {
+		return entry, ok, err
+	}
+	return a.lookupExact(user, strings.ToUpper(code[:1])+code[1:])
+}
+
+func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
+	switch strings.ToLower(code[:min(len(code), 1)]) {
+	case "p":
 		return a.store.PermanentGet(user, code)
-	case strings.HasPrefix(code, "T"):
+	case "t":
 		window, err := readRetention(a.dataDir)
 		if err != nil {
 			return index.Entry{}, false, err
 		}
 		return a.store.TempGet(user, code, window, time.Now())
-	case strings.HasPrefix(code, "W"):
+	case "s":
 		return a.store.WebGet(user, code, time.Now())
 	default:
 		return index.Entry{}, false, nil
