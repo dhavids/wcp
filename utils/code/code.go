@@ -1,6 +1,6 @@
-// Package code recognises and splits wcp-host codes: P<n> (permanent),
-// T<n> (temporary) and S<5 chars> (public share), optionally addressed
-// as <user>/<code>.
+// Package code recognises and splits wcp-host codes: p<n> (permanent),
+// t<n> (temporary) and s<5 chars> (public share), optionally addressed
+// as <user>/<code>. Codes are lowercase; matching ignores case.
 package code
 
 import (
@@ -10,7 +10,7 @@ import (
 
 // codeRE matches the codes the server issues, so a plain word is not
 // mistaken for one.
-var codeRE = regexp.MustCompile(`^(P[0-9]+|T[0-9]+|S[0-9A-Za-z]{5})$`)
+var codeRE = regexp.MustCompile(`^(?i:p[0-9]+|t[0-9]+|s[0-9a-z]{5})$`)
 
 // Public functions
 

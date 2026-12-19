@@ -13,16 +13,16 @@ func TestPermanentAddNeverReuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PermanentAdd: %v", err)
 	}
-	if first != "P0" {
-		t.Fatalf("expected P0, got %s", first)
+	if first != "p0" {
+		t.Fatalf("expected p0, got %s", first)
 	}
 
 	second, err := s.PermanentAdd("alice", Entry{Filename: "b.txt", UploadedAt: now})
 	if err != nil {
 		t.Fatalf("PermanentAdd: %v", err)
 	}
-	if second != "P1" {
-		t.Fatalf("expected P1, got %s", second)
+	if second != "p1" {
+		t.Fatalf("expected p1, got %s", second)
 	}
 }
 

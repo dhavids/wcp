@@ -235,6 +235,7 @@ func looksLikeWcpHostTarget(actual string) bool {
 // resolved against the stored default user.
 func resolveWcpHostTarget(actual string) (user, bareCode string, err error) {
 	user, bareCode, hasUser := code.SplitWcpHostCode(actual)
+	bareCode = strings.ToLower(bareCode)
 	if hasUser {
 		return user, bareCode, nil
 	}
@@ -245,7 +246,7 @@ func resolveWcpHostTarget(actual string) (user, bareCode string, err error) {
 	return user, bareCode, nil
 }
 
-// retrieveWcpHostCode fetches a P/T/S code from the configured
+// retrieveWcpHostCode fetches a p/t/s code from the configured
 // wcp-host server, then hands the body through the same decrypt/
 // plain decision every other retrieval uses.
 func retrieveWcpHostCode(f *Flags, actual, encKey, outFile string, sink outputSink) int {

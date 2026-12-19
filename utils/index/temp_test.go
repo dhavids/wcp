@@ -23,7 +23,7 @@ func TestSlotCount(t *testing.T) {
 	}
 }
 
-func TestTempAddFirstCodeIsT1(t *testing.T) {
+func TestTempAddFirstCodeIsLowerT1(t *testing.T) {
 	s := newTestStore(t)
 	now := mustParseDay(t, "2026-01-05")
 
@@ -32,8 +32,8 @@ func TestTempAddFirstCodeIsT1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd: %v", err)
 	}
-	if code != "T1" {
-		t.Fatalf("expected T1, got %s", code)
+	if code != "t1" {
+		t.Fatalf("expected t1, got %s", code)
 	}
 }
 
@@ -82,8 +82,8 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd mon: %v", err)
 	}
-	if monCode != "T1" {
-		t.Fatalf("expected mon's upload to be T1, got %s", monCode)
+	if monCode != "t1" {
+		t.Fatalf("expected mon's upload to be t1, got %s", monCode)
 	}
 
 	tueEntry := Entry{Filename: "tue.txt", UploadedAt: tue}
@@ -91,8 +91,8 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd tue: %v", err)
 	}
-	if tueCode != "T2" {
-		t.Fatalf("expected tue's upload to be T2, got %s", tueCode)
+	if tueCode != "t2" {
+		t.Fatalf("expected tue's upload to be t2, got %s", tueCode)
 	}
 
 	// Still within window on day 1 (tue) — mon's code must still resolve.
@@ -107,8 +107,8 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd wed: %v", err)
 	}
-	if wedCode != "T3" {
-		t.Fatalf("expected wed's upload to be T3, got %s", wedCode)
+	if wedCode != "t3" {
+		t.Fatalf("expected wed's upload to be t3, got %s", wedCode)
 	}
 	if _, ok, err := s.TempGet("alice", monCode, window, wed); err != nil || ok {
 		t.Fatalf("mon's code should have expired on wed: ok=%v err=%v", ok, err)
@@ -133,8 +133,8 @@ func TestTempNumberingRestartsWhenAllExpired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd: %v", err)
 	}
-	if code != "T1" {
-		t.Fatalf("expected numbering to restart at T1, got %s", code)
+	if code != "t1" {
+		t.Fatalf("expected numbering to restart at t1, got %s", code)
 	}
 }
 
@@ -143,7 +143,7 @@ func TestTempSkipsLegacyCodes(t *testing.T) {
 	now := mustParseDay(t, "2026-01-05")
 	legacy := tempData{
 		Slots: 2, CurrentDay: now, CurrentSlot: 1,
-		Entries: map[string]Entry{"T1": {}, "T11": {}},
+		Entries: map[string]Entry{"t1": {}, "T11": {}},
 	}
 	if err := s.saveJSON("alice", tempFile, &legacy); err != nil {
 		t.Fatalf("saveJSON: %v", err)
@@ -153,8 +153,8 @@ func TestTempSkipsLegacyCodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd: %v", err)
 	}
-	if code != "T2" {
-		t.Fatalf("expected T2 (T1 is held by a legacy code), got %s", code)
+	if code != "t2" {
+		t.Fatalf("expected t2 (t1 is held), got %s", code)
 	}
 }
 

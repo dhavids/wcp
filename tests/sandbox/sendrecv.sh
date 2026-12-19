@@ -77,7 +77,7 @@ issue_token() {
 
 # code_of pulls the first user/code[-key] token out of an upload's output.
 code_of() {
-    grep -oE '[a-z0-9_-]+/[PTS][A-Za-z0-9]+(-[A-Za-z0-9]+)?' <<< "$1" | head -1
+    grep -oE '[a-z0-9_-]+/[pts][A-Za-z0-9]+(-[A-Za-z0-9]+)?' <<< "$1" | head -1
 }
 
 
@@ -103,11 +103,11 @@ check "a: generate a stored key" ok box a wcp set key
 
 out="$(box a sh -c 'echo "perm from alice" | wcp -p -n' 2>&1)"
 PERM="$(code_of "$out")"
-expect_eq "a: -p upload gives an alice/P code" \
-    "$([[ "$PERM" =~ ^alice/P[0-9]+$ ]] && echo yes)" yes
-expect_eq "a: fetches own P code" "$(box a wcp . "$PERM" -n 2>/dev/null)" \
+expect_eq "a: -p upload gives an alice/p code" \
+    "$([[ "$PERM" =~ ^alice/p[0-9]+$ ]] && echo yes)" yes
+expect_eq "a: fetches own p code" "$(box a wcp . "$PERM" -n 2>/dev/null)" \
     "perm from alice"
-check "b: refused alice's private P code" fail box b wcp . "$PERM" -n
+check "b: refused alice's private p code" fail box b wcp . "$PERM" -n
 
 out="$(box a sh -c 'echo "temp from alice" | wcp -n' 2>&1)"
 TEMP="$(code_of "$out")"
@@ -118,8 +118,8 @@ check "b: refused alice's temp code" fail box b wcp . "$TEMP" -n
 out="$(box a sh -c 'echo "shared by alice" | wcp -w -n' 2>&1)"
 SHARE="$(code_of "$out")"
 echo "share code: $SHARE" >> "$LOG"
-expect_eq "a: -w gives an S code with a key" \
-    "$([[ "$SHARE" =~ ^alice/S[A-Za-z0-9]{5}-[A-Za-z0-9]+$ ]] && echo yes)" yes
+expect_eq "a: -w gives an s code with a key" \
+    "$([[ "$SHARE" =~ ^alice/s[a-z0-9]{5}-[A-Za-z0-9]+$ ]] && echo yes)" yes
 expect_eq "b: fetches alice's share" "$(box b wcp . "$SHARE" -n 2>/dev/null)" \
     "shared by alice"
 check "b: share without its key does not decrypt" fail \
@@ -130,7 +130,7 @@ REPLY="$(code_of "$out")"
 expect_eq "a: fetches bob's share" "$(box a wcp . "$REPLY" -n 2>/dev/null)" \
     "reply from bob"
 
-check "a: check perm lists the P code" ok sh -c \
+check "a: check perm lists the p code" ok sh -c \
     "bash '$SB' run a wcp check perm | grep -q '^${PERM#alice/}\b'"
 check "b: check perm sees none of alice's" fail sh -c \
     "bash '$SB' run b wcp check perm | grep -q 'stdin'"

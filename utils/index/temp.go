@@ -27,8 +27,8 @@ type tempData struct {
 
 // Public functions
 
-// TempAdd stores e under the next free T<n> code, in the current slot —
-// the default upload mode. Numbering restarts at T1 once every earlier
+// TempAdd stores e under the next free t<n> code, in the current slot —
+// the default upload mode. Numbering restarts at t1 once every earlier
 // entry has expired. window sizes the slot rotation (see slotCount); now
 // drives rollover, so a stale slot evicts before the new entry lands.
 func (s *Store) TempAdd(
@@ -49,7 +49,7 @@ func (s *Store) TempAdd(
 	// Skip numbers still held by codes from the older T<slot><seq> format
 	for {
 		data.LastN++
-		code = fmt.Sprintf("T%d", data.LastN)
+		code = fmt.Sprintf("t%d", data.LastN)
 		if _, taken := data.Entries[code]; !taken {
 			break
 		}

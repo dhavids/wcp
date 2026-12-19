@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"encoding/json"
@@ -184,7 +184,7 @@ func (a *api) handleBuffer(w http.ResponseWriter, r *http.Request) {
 // are public; the rest need the owner's token.
 func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 	user, code := r.PathValue("user"), r.PathValue("code")
-	if !strings.HasPrefix(code, "S") && !a.authorized(w, r, user) {
+	if !strings.HasPrefix(code, "s") && !a.authorized(w, r, user) {
 		return
 	}
 
@@ -273,18 +273,27 @@ func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {
 }
 
 // lookup resolves code against whichever store its leading letter
-// names.
+// names. Codes issued before codes were lowercase start with a capital,
+// so a miss is retried that way.
 func (a *api) lookup(user, code string) (index.Entry, bool, error) {
-	switch {
-	case strings.HasPrefix(code, "P"):
+	entry, ok, err := a.lookupExact(user, code)
+	if ok || err != nil || code == "" {
+		return entry, ok, err
+	}
+	return a.lookupExact(user, strings.ToUpper(code[:1])+code[1:])
+}
+
+func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
+	switch strings.ToLower(code[:min(len(code), 1)]) {
+	case "p":
 		return a.store.PermanentGet(user, code)
-	case strings.HasPrefix(code, "T"):
+	case "t":
 		window, err := readRetention(a.dataDir)
 		if err != nil {
 			return index.Entry{}, false, err
 		}
 		return a.store.TempGet(user, code, window, time.Now())
-	case strings.HasPrefix(code, "S"):
+	case "s":
 		return a.store.WebGet(user, code, time.Now())
 	default:
 		return index.Entry{}, false, nil

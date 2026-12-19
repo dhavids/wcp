@@ -33,7 +33,7 @@ func mockWcpHost(t *testing.T) *httptest.Server {
 			t.Fatalf("FormFile: %v", err)
 		}
 		defer file.Close()
-		fmt.Fprint(w, "P0")
+		fmt.Fprint(w, "p0")
 	})
 	mux.HandleFunc("GET /{user}/exists", func(w http.ResponseWriter, r *http.Request) {
 		authed := r.Header.Get("Authorization") == "Bearer tok"
@@ -49,11 +49,11 @@ func mockWcpHost(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /{user}/check", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(
-			w, `[{"code":"P0","filename":"a.txt","uploaded_at":"2026-01-01T00:00:00Z"}]`,
+			w, `[{"code":"p0","filename":"a.txt","uploaded_at":"2026-01-01T00:00:00Z"}]`,
 		)
 	})
 	mux.HandleFunc("GET /{user}/{code}", func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("code") != "P0" {
+		if r.PathValue("code") != "p0" {
 			http.Error(w, "no such code", http.StatusNotFound)
 			return
 		}
@@ -75,7 +75,7 @@ func TestUploadWcpHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UploadWcpHost: %v", err)
 	}
-	if code != "P0" {
+	if code != "p0" {
 		t.Errorf("UploadWcpHost() = %q, want P0", code)
 	}
 }
@@ -83,7 +83,7 @@ func TestUploadWcpHost(t *testing.T) {
 func TestRetrieveWcpHost(t *testing.T) {
 	srv := mockWcpHost(t)
 
-	body, err := RetrieveWcpHost(context.Background(), srv.URL, "alice", "tok", "P0")
+	body, err := RetrieveWcpHost(context.Background(), srv.URL, "alice", "tok", "p0")
 	if err != nil {
 		t.Fatalf("RetrieveWcpHost: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestCheckWcpHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckWcpHost: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Code != "P0" || rows[0].Filename != "a.txt" {
+	if len(rows) != 1 || rows[0].Code != "p0" || rows[0].Filename != "a.txt" {
 		t.Errorf("CheckWcpHost() = %+v, unexpected", rows)
 	}
 }

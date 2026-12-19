@@ -15,7 +15,7 @@ import (
 )
 
 // fakeWcpHost emulates a wcp-host server: POST /upload stores the "data"
-// part and replies with a T<n> code, GET /<user>/<code> returns it.
+// part and replies with a t<n> code, GET /<user>/<code> returns it.
 func fakeWcpHost(t *testing.T) *httptest.Server {
 	t.Helper()
 	var mu sync.Mutex
@@ -38,7 +38,7 @@ func fakeWcpHost(t *testing.T) *httptest.Server {
 			}
 
 			mu.Lock()
-			code := fmt.Sprintf("T%d", len(store)+1)
+			code := fmt.Sprintf("t%d", len(store)+1)
 			store[r.FormValue("user")+"/"+code] = body
 			mu.Unlock()
 

@@ -48,6 +48,9 @@ func dispatch(args []string) int {
 // runWcp is the full CLI's entry point once argv[0] has been resolved to
 // the default mode.
 func runWcp(args []string) int {
+	if len(args) > 0 && args[0] == "serve" {
+		return runServe(args[1:])
+	}
 	if len(args) > 0 && args[0] == "check" {
 		return rtlog.Track(entryPoint(), "check", args, func() int {
 			return runCheck(args[1:])

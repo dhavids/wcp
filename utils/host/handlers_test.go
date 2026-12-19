@@ -1,4 +1,4 @@
-package main
+package host
 
 import (
 	"bytes"
@@ -77,8 +77,8 @@ func TestUploadAndRetrievePermanent(t *testing.T) {
 		t.Fatalf("upload status %d: %s", rec.Code, rec.Body)
 	}
 	code := rec.Body.String()
-	if code != "P0" {
-		t.Fatalf("expected P0, got %q", code)
+	if code != "p0" {
+		t.Fatalf("expected p0, got %q", code)
 	}
 
 	rec = doRequest(t, mux, httptest.NewRequest(http.MethodGet, "/alice/"+code, nil))
@@ -97,7 +97,7 @@ func TestUploadAndRetrieveTemp(t *testing.T) {
 
 	rec := doRequest(t, mux, uploadRequest("alice", "temp", "", "some text"))
 	code := rec.Body.String()
-	if code == "" || code[0] != 'T' {
+	if code == "" || code[0] != 't' {
 		t.Fatalf("expected a T-prefixed code, got %q", code)
 	}
 

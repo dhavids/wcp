@@ -5,7 +5,7 @@ import "fmt"
 const permanentFile = "permanent.json"
 
 // permanentData is permanent.json's shape — a monotonic counter plus
-// the entries it has assigned, keyed by their full code ("P7").
+// the entries it has assigned, keyed by their full code ("p7").
 type permanentData struct {
 	NextN   int              `json:"next_n"`
 	Entries map[string]Entry `json:"entries"`
@@ -13,7 +13,7 @@ type permanentData struct {
 
 // Public functions
 
-// PermanentAdd stores e under the next unused "P<n>" code — `wcp -p`'s
+// PermanentAdd stores e under the next unused "p<n>" code — `wcp -p`'s
 // behavior. n never resets and is never reused, even after a delete.
 func (s *Store) PermanentAdd(user string, e Entry) (code string, err error) {
 	s.mu.Lock()
@@ -27,7 +27,7 @@ func (s *Store) PermanentAdd(user string, e Entry) (code string, err error) {
 		data.Entries = map[string]Entry{}
 	}
 
-	code = fmt.Sprintf("P%d", data.NextN)
+	code = fmt.Sprintf("p%d", data.NextN)
 	data.Entries[code] = e
 	data.NextN++
 

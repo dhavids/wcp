@@ -57,7 +57,7 @@ Options:
   -e, --encrypt          force client-side encryption
   -u, --plain            force no encryption
   -p, --permanent        store permanently on the self-hosted backend
-  -w, --share            share on the self-hosted backend as a public S code
+  -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
   -c, --clipboard        upload the clipboard contents (takes no arguments)
       --copy             copy the code even when output is redirected
