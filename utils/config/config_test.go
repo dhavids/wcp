@@ -273,7 +273,7 @@ func TestBufferAppendReadClear(t *testing.T) {
 	if err := AppendBuffer("first"); err != nil {
 		t.Fatalf("AppendBuffer: %v", err)
 	}
-	if err := AppendBuffer("second"); err != nil {
+	if err := AppendBuffer("second\r\n"); err != nil {
 		t.Fatalf("AppendBuffer: %v", err)
 	}
 

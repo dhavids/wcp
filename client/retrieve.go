@@ -11,7 +11,6 @@ import (
 	"wcp/utils/backend"
 	"wcp/utils/cipher"
 	"wcp/utils/clipboard"
-	"wcp/utils/code"
 	"wcp/utils/config"
 )
 
@@ -31,10 +30,8 @@ func stdoutSink(data []byte) {
 // just lost.
 func clipboardSink(data []byte) {
 	if err := clipboard.Copy(string(data)); err != nil {
-		printWarn(fmt.Sprintf(
-			"could not reach the clipboard; install %s — printing instead",
-			clipboard.Hint(),
-		))
+		printWarn("could not reach the clipboard (" + clipboard.Hint() +
+			") — printing instead")
 		emitText(data)
 		return
 	}
@@ -47,15 +44,11 @@ func clipboardSink(data []byte) {
 // unrelated upload that happens to start the same way.
 var base64Body = regexp.MustCompile(`^[A-Za-z0-9+/=\s]*$`)
 
-// shapeRE matches a plausible server-assigned id: 5-12 alphanumerics.
-var shapeRE = regexp.MustCompile(`^[0-9a-zA-Z]{5,12}$`)
-
 // Public functions
 
 // implicitRetrieve tries candidate as a code; ok is false when it isn't
-// shaped like one, meaning the caller should fall through to uploading
-// it as text instead. An encrypted code that doesn't resolve is still
-// "handled" (ok=true) — it must not silently become an upload.
+// shaped like one, or when it has no key and the server doesn't have it,
+// meaning the caller should upload it as text instead.
 func implicitRetrieve(
 	f *Flags, candidate string, sink outputSink,
 ) (ok bool, exitCode int) {
@@ -66,51 +59,10 @@ func implicitRetrieve(
 		encKey = candidate[i+1:]
 	}
 
-	if looksLikeWcpHostTarget(actual) {
-		return true, retrieveWcpHostCode(f, actual, encKey, f.OutFile, sink)
-	}
-
-	b, idFull, decodeOK := code.DecodeCode(actual)
-	if !decodeOK {
+	if !looksLikeWcpHostTarget(actual) {
 		return false, 0
 	}
-
-	rest := actual[1:]
-	shaped := false
-	if len(candidate) <= 7 {
-		shaped = shapeRE.MatchString(rest)
-	} else if strings.ContainsAny(candidate, ".-") {
-		shaped = shapeRE.MatchString(rest)
-	}
-	escapedExt := strings.Contains(actual, ".")
-
-	if !shaped && !escapedExt {
-		return false, 0
-	}
-
-	fetchHost := f.Host
-	if fetchHost == "" {
-		fetchHost = backend.FetchHost(b)
-	}
-	url := strings.TrimSuffix(fetchHost, "/") + "/" + idFull
-
-	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
-	defer cancel()
-
-	body, contentType, err := backend.Retrieve(ctx, url)
-	if err != nil {
-		if encKey != "" {
-			printWarn(fmt.Sprintf("no such code '%s' (%s)", actual, b))
-			if b == code.Litterbox {
-				printWarn("litterbox codes expire — the default window is 1h")
-			}
-			return true, 1
-		}
-		// Plain retrieval misses fall through to uploading the text.
-		return false, 0
-	}
-
-	return true, handleRetrievedBody(f, body, encKey, f.OutFile, contentType, url, sink)
+	return fetchWcpHostCode(f, actual, encKey, f.OutFile, sink, encKey == "")
 }
 
 // explicitRetrieve handles `wcp . <code|url>` and `<code|url> -o <file>`
@@ -131,33 +83,11 @@ func explicitRetrieve(
 		}
 	}
 
-	if looksLikeWcpHostTarget(actual) {
-		return retrieveWcpHostCode(f, actual, encKey, outFile, sink)
-	}
-
-	b, idFull, ok := code.DecodeCode(actual)
-	if !ok {
-		printError(fmt.Sprintf(
-			"'%s' is not a valid code (unknown prefix '%c')", target, actual[0],
-		))
+	if !looksLikeWcpHostTarget(actual) {
+		printError(fmt.Sprintf("'%s' is not a wcp code", target))
 		return 1
 	}
-
-	fetchHost := f.Host
-	if fetchHost == "" {
-		fetchHost = backend.FetchHost(b)
-	}
-	url := strings.TrimSuffix(fetchHost, "/") + "/" + idFull
-
-	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
-	defer cancel()
-	body, contentType, err := backend.Retrieve(ctx, url)
-	if err != nil {
-		printError(fmt.Sprintf("failed to fetch %s", url))
-		return 1
-	}
-
-	return handleRetrievedBody(f, body, encKey, outFile, contentType, url, sink)
+	return retrieveWcpHostCode(f, actual, encKey, outFile, sink)
 }
 
 // Helpers

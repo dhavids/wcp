@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 
-	"wcp/utils/code"
 	"wcp/utils/config"
 )
 
@@ -15,8 +14,6 @@ import (
 // readStdin, since -a only consumes it when there are no positional
 // args and the input isn't a terminal.
 func runBufferAction(f *Flags, readStdin func() ([]byte, error)) int {
-	warnPermanentPlaintext(f)
-
 	if f.ClearBuffer {
 		return doClearBuffer()
 	}
@@ -27,12 +24,6 @@ func runBufferAction(f *Flags, readStdin func() ([]byte, error)) int {
 }
 
 // Helpers
-
-func warnPermanentPlaintext(f *Flags) {
-	if !f.Encrypt && f.Backend == code.Catbox && (f.Plain || f.NoStoredKey) {
-		printWarn("uploading to catbox UNENCRYPTED - catbox never expires")
-	}
-}
 
 func doClearBuffer() int {
 	content, err := config.ReadBuffer()

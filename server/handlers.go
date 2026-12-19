@@ -13,9 +13,7 @@ import (
 	"wcp/utils/index"
 )
 
-// maxUploadBytes is wcp-host's own per-upload cap (750MB) — separate
-// from catbox's 100MB cap, which the client enforces against catbox
-// directly; this server only ever handles wcp-host uploads.
+// maxUploadBytes is wcp-host's per-upload cap (750MB).
 const maxUploadBytes = 750 << 20
 
 // api wires the index.Store and the data directory the handlers need
@@ -47,8 +45,7 @@ func (a *api) routes(mux *http.ServeMux) {
 
 // handleUpload stores an upload under the mode its "mode" field
 // names (buffer/permanent/temp), returning the assigned code as the
-// plain-text body — never anything else, matching catbox/litterbox's
-// own reply shape.
+// plain-text body and nothing else.
 func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -183,11 +180,11 @@ func (a *api) handleBuffer(w http.ResponseWriter, r *http.Request) {
 
 // handleRetrieve serves a permanent or temporary upload by its full
 // code — a flat lookup, dispatched on the code's leading letter, with
-// no slot-math re-derivation for a "T" code. Only "W" codes are
-// public; the rest need the owner's token.
+// no slot-math re-derivation for a "T" code. Only "S" (share) codes
+// are public; the rest need the owner's token.
 func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 	user, code := r.PathValue("user"), r.PathValue("code")
-	if !strings.HasPrefix(code, "W") && !a.authorized(w, r, user) {
+	if !strings.HasPrefix(code, "S") && !a.authorized(w, r, user) {
 		return
 	}
 
@@ -287,7 +284,7 @@ func (a *api) lookup(user, code string) (index.Entry, bool, error) {
 			return index.Entry{}, false, err
 		}
 		return a.store.TempGet(user, code, window, time.Now())
-	case strings.HasPrefix(code, "W"):
+	case strings.HasPrefix(code, "S"):
 		return a.store.WebGet(user, code, time.Now())
 	default:
 		return index.Entry{}, false, nil

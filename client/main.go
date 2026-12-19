@@ -155,24 +155,26 @@ func bufferCmdName(f *Flags) string {
 	}
 }
 
-// runPasteUpload handles -v/--paste: upload whatever is on the local
-// clipboard right now, to whatever backend is otherwise configured —
-// a generic upload, unlike wcpc below, which always specifically
-// targets the wcp-host buffer slot. If that clipboard text is itself
-// a path to a real file (e.g. the user copied a filepath on purpose),
-// upload the file it names instead of the literal path string —
-// that's the documented way to get a file into -v/the copy hotkey,
-// since it doesn't read actual binary/file clipboard data directly.
+// runPasteUpload handles -c/--clipboard: upload whatever is on the local
+// clipboard right now as a normal upload that prints a code, unlike
+// wcpc below, which always targets the wcp-host buffer slot. If that
+// clipboard text is itself a path to a real file (e.g. the user
+// copied a filepath on purpose), upload the file it names instead of
+// the literal path string — that's the documented way to get a file
+// into -c/the copy hotkey, since it doesn't read actual binary/file
+// clipboard data directly.
 func runPasteUpload(f *Flags) int {
 	if len(f.Args) > 0 {
-		printError("-v/--paste takes no arguments (it uploads the clipboard)")
+		printError("-c/--clipboard takes no arguments (it uploads the clipboard)")
 		return 1
 	}
 	text, err := clipboard.Paste()
-	if err != nil || text == "" {
-		printError(
-			fmt.Sprintf("-v found no clipboard tool; install %s", clipboard.Hint()),
-		)
+	if err != nil {
+		printError("-c could not read the clipboard; " + clipboard.Hint())
+		return 1
+	}
+	if text == "" {
+		printError("-c: the clipboard holds no text")
 		return 1
 	}
 	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
@@ -242,8 +244,8 @@ func uploadFromStdin(f *Flags) int {
 }
 
 // runWcpc reads the local clipboard and pushes it to the configured
-// wcp-host server's single buffer slot — always wcp-host, regardless
-// of the default backend (unlike -v/--paste, a generic upload).
+// wcp-host server's single buffer slot (unlike -c/--clipboard, a normal
+// upload that prints a code).
 // wcpp/wcpv (no code) pull this same slot back down on another
 // machine.
 func runWcpc(args []string) int {
@@ -280,12 +282,12 @@ func runWcpp(args []string) int {
 	return retrieveWcpHostBuffer(f, stdoutSink)
 }
 
-// runWcpv has two shapes. With a code, it's a generic retrieval — works
-// against any backend, same as `wcp <code>` — except a plain-text
-// result goes to the clipboard instead of stdout; anything else (a
-// real file, carrying a wcp-name header) is saved exactly like `wcp
-// <code>` would. With no code, it falls back to pulling the
-// configured wcp-host server's buffer slot, same as `wcpp`.
+// runWcpv has two shapes. With a code, it's a normal retrieval, same
+// as `wcp <code>`, except a plain-text result goes to the clipboard
+// instead of stdout; anything else (a real file, carrying a wcp-name
+// header) is saved exactly like `wcp <code>` would. With no code, it
+// falls back to pulling the configured wcp-host server's buffer slot,
+// same as `wcpp`.
 func runWcpv(args []string) int {
 	f, err := ParseArgs(args)
 	if err != nil {

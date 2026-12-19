@@ -1,13 +1,12 @@
-// wcphost.go talks to a self-hosted wcp-host server — a different
-// shape from catbox/litterbox (per-user, multiple upload modes, a
-// JSON check listing), so it gets its own functions rather than
-// reusing Upload/Retrieve's Options-based signatures.
+// wcphost.go talks to a self-hosted wcp-host server: per-user uploads
+// in several modes, retrieval, and the JSON check listing.
 package backend
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -22,6 +21,9 @@ type WcpHostCheckRow struct {
 	Filename   string    `json:"filename"`
 	UploadedAt time.Time `json:"uploaded_at"`
 }
+
+// ErrNotFound means the server has no such code (or an empty buffer).
+var ErrNotFound = errors.New("backend: not found on the wcp-host server")
 
 // Public functions
 
@@ -69,7 +71,7 @@ func UploadWcpHost(
 }
 
 // RetrieveWcpHost fetches code under user from host. token may be ""
-// for a public "W" code.
+// for a public "S" code.
 func RetrieveWcpHost(
 	ctx context.Context, host, user, token, code string,
 ) ([]byte, error) {
@@ -179,6 +181,9 @@ func getWcpHost(ctx context.Context, url, token string) ([]byte, error) {
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("backend: reading wcp-host reply: %w", err)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
 	}
 	if resp.StatusCode >= 400 {
 		reply := strings.TrimSpace(string(raw))

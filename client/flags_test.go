@@ -2,29 +2,27 @@ package main
 
 import "testing"
 
-func TestParseArgsBackendShorthand(t *testing.T) {
-	f, err := ParseArgs([]string{"-b", "l"})
-	if err != nil {
-		t.Fatalf("ParseArgs: %v", err)
-	}
-	if f.Backend != "litterbox" {
-		t.Errorf("Backend = %q, want litterbox", f.Backend)
-	}
-}
-
 func TestParseArgsInlineEquals(t *testing.T) {
-	f, err := ParseArgs([]string{"--backend=c", "--host=https://example.test", "-t=24"})
+	f, err := ParseArgs([]string{"--host=https://example.test", "--key-len=20"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
-	}
-	if f.Backend != "catbox" {
-		t.Errorf("Backend = %q, want catbox", f.Backend)
 	}
 	if f.Host != "https://example.test" {
 		t.Errorf("Host = %q", f.Host)
 	}
-	if f.LBHours != 24 {
-		t.Errorf("LBHours = %d, want 24", f.LBHours)
+	if f.KeyLen != 20 {
+		t.Errorf("KeyLen = %d, want 20", f.KeyLen)
+	}
+}
+
+func TestParseArgsEncryptPlainLastWins(t *testing.T) {
+	t.Setenv("WCP_PLAIN", "1")
+	f, err := ParseArgs([]string{"-e"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	if f.Plain {
+		t.Error("-e should override WCP_PLAIN=1")
 	}
 }
 
@@ -42,14 +40,14 @@ func TestParseArgsPositionalAndDoubleDash(t *testing.T) {
 }
 
 func TestParseArgsOutputFlag(t *testing.T) {
-	f, err := ParseArgs([]string{"b0ojyr4", "-o", "notes.txt"})
+	f, err := ParseArgs([]string{"T12", "-o", "notes.txt"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
 	if f.OutFile != "notes.txt" {
 		t.Errorf("OutFile = %q", f.OutFile)
 	}
-	if len(f.Args) != 1 || f.Args[0] != "b0ojyr4" {
+	if len(f.Args) != 1 || f.Args[0] != "T12" {
 		t.Errorf("Args = %#v", f.Args)
 	}
 }

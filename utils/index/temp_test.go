@@ -13,8 +13,8 @@ func TestSlotCount(t *testing.T) {
 		{24 * time.Hour, 2},
 		{48 * time.Hour, 3},
 		{72 * time.Hour, 4},
-		{time.Hour, minSlots},            // sub-day window still needs a boundary slot
-		{365 * 24 * time.Hour, maxSlots}, // clamped so the digit stays one character
+		{time.Hour, minSlots}, // sub-day window still needs a boundary slot
+		{30 * 24 * time.Hour, 31},
 	}
 	for _, c := range cases {
 		if got := slotCount(c.window); got != c.want {
@@ -23,7 +23,7 @@ func TestSlotCount(t *testing.T) {
 	}
 }
 
-func TestTempAddFirstUseIsSlotZero(t *testing.T) {
+func TestTempAddFirstCodeIsT1(t *testing.T) {
 	s := newTestStore(t)
 	now := mustParseDay(t, "2026-01-05")
 
@@ -32,8 +32,8 @@ func TestTempAddFirstUseIsSlotZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd: %v", err)
 	}
-	if code != "T01" {
-		t.Fatalf("expected T01, got %s", code)
+	if code != "T1" {
+		t.Fatalf("expected T1, got %s", code)
 	}
 }
 
@@ -82,8 +82,8 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd mon: %v", err)
 	}
-	if monCode != "T01" {
-		t.Fatalf("expected mon's upload in slot 0, got %s", monCode)
+	if monCode != "T1" {
+		t.Fatalf("expected mon's upload to be T1, got %s", monCode)
 	}
 
 	tueEntry := Entry{Filename: "tue.txt", UploadedAt: tue}
@@ -91,8 +91,8 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TempAdd tue: %v", err)
 	}
-	if tueCode != "T11" {
-		t.Fatalf("expected tue's upload in slot 1, got %s", tueCode)
+	if tueCode != "T2" {
+		t.Fatalf("expected tue's upload to be T2, got %s", tueCode)
 	}
 
 	// Still within window on day 1 (tue) — mon's code must still resolve.
@@ -100,34 +100,61 @@ func TestTempRolloverEvictsWholeSlotAtOnce(t *testing.T) {
 		t.Fatalf("mon's code should still resolve on tue: ok=%v err=%v", ok, err)
 	}
 
-	// Wed rolls slot 0 back around — mon's slot-0 entry evicts (its seq
-	// counter resets with it), tue's slot-1 entry survives (it isn't
-	// the slot being reused yet).
+	// Wed rolls slot 0 back around — mon's entry evicts, tue's survives
+	// (its slot isn't the one being reused yet), so numbering continues.
 	wedEntry := Entry{Filename: "wed.txt", UploadedAt: wed}
 	wedCode, err := s.TempAdd("alice", wedEntry, window, wed)
 	if err != nil {
 		t.Fatalf("TempAdd wed: %v", err)
 	}
-	if wedCode != "T01" {
-		t.Fatalf(
-			"expected wed's upload to reuse slot 0 as its first entry, got %s", wedCode,
-		)
+	if wedCode != "T3" {
+		t.Fatalf("expected wed's upload to be T3, got %s", wedCode)
 	}
-
-	// mon's code and wed's code collide as strings (both "T01", since
-	// slot 0's seq counter reset with the eviction) — what matters is
-	// that the lookup now returns wed's entry, not mon's stale one.
-	got, ok, err := s.TempGet("alice", monCode, window, wed)
-	if err != nil || !ok {
-		t.Fatalf("expected T01 to resolve (to wed's entry) on wed: ok=%v err=%v", ok, err)
-	}
-	if got.Filename != "wed.txt" {
-		t.Fatalf(
-			"expected mon's evicted entry to be replaced by wed's, got %q", got.Filename,
-		)
+	if _, ok, err := s.TempGet("alice", monCode, window, wed); err != nil || ok {
+		t.Fatalf("mon's code should have expired on wed: ok=%v err=%v", ok, err)
 	}
 	if _, ok, err := s.TempGet("alice", tueCode, window, wed); err != nil || !ok {
 		t.Fatalf("tue's code should still resolve on wed: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestTempNumberingRestartsWhenAllExpired(t *testing.T) {
+	s := newTestStore(t)
+	window := 24 * time.Hour // slots = 2
+	mon := mustParseDay(t, "2026-01-05")
+	thu := mon.Add(72 * time.Hour)
+
+	for i := 0; i < 2; i++ {
+		if _, err := s.TempAdd("alice", Entry{UploadedAt: mon}, window, mon); err != nil {
+			t.Fatalf("TempAdd: %v", err)
+		}
+	}
+	code, err := s.TempAdd("alice", Entry{UploadedAt: thu}, window, thu)
+	if err != nil {
+		t.Fatalf("TempAdd: %v", err)
+	}
+	if code != "T1" {
+		t.Fatalf("expected numbering to restart at T1, got %s", code)
+	}
+}
+
+func TestTempSkipsLegacyCodes(t *testing.T) {
+	s := newTestStore(t)
+	now := mustParseDay(t, "2026-01-05")
+	legacy := tempData{
+		Slots: 2, CurrentDay: now, CurrentSlot: 1,
+		Entries: map[string]Entry{"T1": {}, "T11": {}},
+	}
+	if err := s.saveJSON("alice", tempFile, &legacy); err != nil {
+		t.Fatalf("saveJSON: %v", err)
+	}
+
+	code, err := s.TempAdd("alice", Entry{UploadedAt: now}, 24*time.Hour, now)
+	if err != nil {
+		t.Fatalf("TempAdd: %v", err)
+	}
+	if code != "T2" {
+		t.Fatalf("expected T2 (T1 is held by a legacy code), got %s", code)
 	}
 }
 

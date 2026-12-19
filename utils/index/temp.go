@@ -10,30 +10,27 @@ import (
 const (
 	tempFile = "temp.json"
 
-	// minSlots/maxSlots bound the rotation regardless of the configured
-	// retention window — below 2 a slot would be reused the same day it
-	// was assigned, above 9 the slot digit stops being a single
-	// character (the wire format `T<slot><seq>` assumes one digit).
+	// minSlots keeps a slot from being reused the same day it was assigned.
 	minSlots = 2
-	maxSlots = 9
 )
 
-// tempData is temp.json's shape — the current slot rotation plus the
-// entries each slot currently holds.
+// tempData is temp.json's shape — the current slot rotation, the entries
+// it holds and the slot each code was issued in.
 type tempData struct {
 	Slots       int              `json:"slots"`
 	CurrentDay  time.Time        `json:"current_day"`
 	CurrentSlot int              `json:"current_slot"`
-	SeqBySlot   map[int]int      `json:"seq_by_slot"`
+	LastN       int              `json:"last_n"`
+	SlotOf      map[string]int   `json:"slot_of"`
 	Entries     map[string]Entry `json:"entries"`
 }
 
 // Public functions
 
-// TempAdd stores e under the next code in the current slot — the
-// default upload mode. window sizes the slot rotation (see
-// slotCount); now drives rollover, so a stale slot evicts before the
-// new entry lands.
+// TempAdd stores e under the next free T<n> code, in the current slot —
+// the default upload mode. Numbering restarts at T1 once every earlier
+// entry has expired. window sizes the slot rotation (see slotCount); now
+// drives rollover, so a stale slot evicts before the new entry lands.
 func (s *Store) TempAdd(
 	user string, e Entry, window time.Duration, now time.Time,
 ) (code string, err error) {
@@ -46,10 +43,19 @@ func (s *Store) TempAdd(
 	}
 	rolloverTemp(&data, slotCount(window), now)
 
-	seq := data.SeqBySlot[data.CurrentSlot] + 1
-	data.SeqBySlot[data.CurrentSlot] = seq
-	code = fmt.Sprintf("T%d%d", data.CurrentSlot, seq)
+	if len(data.Entries) == 0 {
+		data.LastN = 0
+	}
+	// Skip numbers still held by codes from the older T<slot><seq> format
+	for {
+		data.LastN++
+		code = fmt.Sprintf("T%d", data.LastN)
+		if _, taken := data.Entries[code]; !taken {
+			break
+		}
+	}
 	data.Entries[code] = e
+	data.SlotOf[code] = data.CurrentSlot
 
 	if err := s.saveJSON(user, tempFile, &data); err != nil {
 		return "", err
@@ -106,19 +112,13 @@ func (s *Store) TempList(
 }
 
 // slotCount sizes the rotation for a retention window: one slot per
-// day the window spans, plus one boundary slot, clamped to
-// [minSlots, maxSlots] so the slot digit always stays a single
-// character.
+// day the window spans, plus one boundary slot, at least minSlots.
 func slotCount(window time.Duration) int {
 	days := int(math.Ceil(window.Hours() / 24))
-	n := days + 1
-	if n < minSlots {
+	if days+1 < minSlots {
 		return minSlots
 	}
-	if n > maxSlots {
-		return maxSlots
-	}
-	return n
+	return days + 1
 }
 
 // Helpers
@@ -128,8 +128,8 @@ func (s *Store) loadTemp(user string) (tempData, error) {
 	if err := s.loadJSON(user, tempFile, &data); err != nil {
 		return tempData{}, err
 	}
-	if data.SeqBySlot == nil {
-		data.SeqBySlot = map[int]int{}
+	if data.SlotOf == nil {
+		data.SlotOf = map[string]int{}
 	}
 	if data.Entries == nil {
 		data.Entries = map[string]Entry{}
@@ -171,17 +171,20 @@ func rolloverTemp(data *tempData, slots int, now time.Time) {
 // freeing each one's blob file.
 func evictSlot(data *tempData, slot int) {
 	for code, e := range data.Entries {
-		if codeSlot(code) == slot {
+		if slotOf(data, code) == slot {
 			removeBlob(e.BlobRef)
 			delete(data.Entries, code)
+			delete(data.SlotOf, code)
 		}
 	}
-	delete(data.SeqBySlot, slot)
 }
 
-// codeSlot extracts the slot digit from a "T<slot><seq>" code, -1 if
-// code isn't shaped that way.
-func codeSlot(code string) int {
+// slotOf returns the slot code was issued in. Codes from before SlotOf
+// existed carry it as their first digit (T<slot><seq>).
+func slotOf(data *tempData, code string) int {
+	if slot, ok := data.SlotOf[code]; ok {
+		return slot
+	}
 	if len(code) < 2 || code[0] != 'T' {
 		return -1
 	}

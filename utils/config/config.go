@@ -451,9 +451,10 @@ func GenKey(n int) (string, error) {
 	return string(key), nil
 }
 
-// AppendBuffer appends an entry, separated by two blank lines from
-// anything already there.
+// AppendBuffer appends an entry, without its trailing line breaks, separated
+// by two blank lines from anything already there.
 func AppendBuffer(text string) error {
+	text = strings.TrimRight(text, "\r\n")
 	path := BufferPath()
 	info, statErr := os.Stat(path)
 	hasContent := statErr == nil && info.Size() > 0

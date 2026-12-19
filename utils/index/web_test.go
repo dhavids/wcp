@@ -14,8 +14,8 @@ func TestWebAddFormatsCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WebAdd: %v", err)
 	}
-	if len(code) != 1+webCodeLen || code[0] != 'W' {
-		t.Fatalf("expected a W + %d char code, got %q", webCodeLen, code)
+	if len(code) != 1+webCodeLen || code[0] != 'S' {
+		t.Fatalf("expected an S + %d char code, got %q", webCodeLen, code)
 	}
 	for _, r := range code[1:] {
 		if !strings.ContainsRune(webCodeAlphabet, r) {

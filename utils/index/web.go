@@ -13,9 +13,9 @@ const (
 	// window — a web upload always expires in exactly 24h.
 	webRetention = 24 * time.Hour
 
-	// webCodeLen is the random part's length: 4 alphanumeric
-	// characters, 62^4 (~14.8M) possibilities.
-	webCodeLen = 4
+	// webCodeLen is the random part's length: 5 alphanumeric
+	// characters, 62^5 (~916M) possibilities.
+	webCodeLen = 5
 
 	// webCodeAlphabet is deliberately *not* full base64 — no "-"/"_",
 	// even though those are in base64's own URL-safe alphabet. The
@@ -36,7 +36,7 @@ type webData struct {
 
 // Public functions
 
-// WebAdd stores e under a random "W" + 4 base64-alphabet-character
+// WebAdd stores e under a random "S" + 5 alphanumeric-character
 // code — the web upload form's only path (it needs an account;
 // there's no anonymous mode). Evicts anything past the fixed 24h
 // window first, then retries on a collision against this user's
@@ -142,7 +142,7 @@ func freeWebCode(live map[string]Entry) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		candidate := "W" + suffix
+		candidate := "S" + suffix
 		if _, exists := live[candidate]; !exists {
 			return candidate, nil
 		}

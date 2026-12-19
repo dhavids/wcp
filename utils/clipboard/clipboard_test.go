@@ -16,18 +16,18 @@ func TestHintReflectsSession(t *testing.T) {
 	}
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	t.Setenv("DISPLAY", "")
-	if got, want := Hint(), "wl-clipboard"; got != want {
+	if got, want := Hint(), "install wl-clipboard"; got != want {
 		t.Errorf("Hint() = %q, want %q", got, want)
 	}
 
 	t.Setenv("WAYLAND_DISPLAY", "")
 	t.Setenv("DISPLAY", ":0")
-	if got, want := Hint(), "xclip"; got != want {
+	if got, want := Hint(), "install xclip"; got != want {
 		t.Errorf("Hint() = %q, want %q", got, want)
 	}
 
 	t.Setenv("DISPLAY", "")
-	if got := Hint(); got == "wl-clipboard" || got == "xclip" {
+	if got := Hint(); got == "install wl-clipboard" || got == "install xclip" {
 		t.Errorf("Hint() = %q, want the no-display message", got)
 	}
 }

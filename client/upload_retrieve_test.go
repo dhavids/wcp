@@ -10,13 +10,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"wcp/utils/config"
 )
 
-// fakeBackend emulates catbox/litterbox: multipart upload returns a
-// fetch URL, GET on that path returns whatever was stored. Ids are kept
-// short (6 alnum chars) so the resulting code stays within the 7-char
-// shape implicitRetrieve looks for, matching a real catbox/litterbox id.
-func fakeBackend(t *testing.T) *httptest.Server {
+// fakeWcpHost emulates a wcp-host server: POST /upload stores the "data"
+// part and replies with a T<n> code, GET /<user>/<code> returns it.
+func fakeWcpHost(t *testing.T) *httptest.Server {
 	t.Helper()
 	var mu sync.Mutex
 	store := map[string][]byte{}
@@ -24,14 +24,10 @@ func fakeBackend(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(
 		w http.ResponseWriter, r *http.Request,
 	) {
-		if r.Method == http.MethodPost {
-			if err := r.ParseMultipartForm(10 << 20); err != nil {
-				http.Error(w, err.Error(), 400)
-				return
-			}
-			file, _, err := r.FormFile("fileToUpload")
+		if r.Method == http.MethodPost && r.URL.Path == "/upload" {
+			file, _, err := r.FormFile("data")
 			if err != nil {
-				w.Write([]byte("No file!"))
+				http.Error(w, err.Error(), 400)
 				return
 			}
 			defer file.Close()
@@ -42,17 +38,16 @@ func fakeBackend(t *testing.T) *httptest.Server {
 			}
 
 			mu.Lock()
-			id := fmt.Sprintf("tid%03d", len(store))
-			store[id] = body
+			code := fmt.Sprintf("T%d", len(store)+1)
+			store[r.FormValue("user")+"/"+code] = body
 			mu.Unlock()
 
-			fmt.Fprintf(w, "http://%s/%s", r.Host, id)
+			fmt.Fprint(w, code)
 			return
 		}
 
-		id := strings.TrimPrefix(r.URL.Path, "/")
 		mu.Lock()
-		body, ok := store[id]
+		body, ok := store[strings.TrimPrefix(r.URL.Path, "/")]
 		mu.Unlock()
 		if !ok {
 			w.WriteHeader(404)
@@ -69,6 +64,12 @@ func withSandbox(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	if err := config.WriteStoredUser("tester"); err != nil {
+		t.Fatalf("WriteStoredUser: %v", err)
+	}
+	if err := config.WriteStoredToken("test-token"); err != nil {
+		t.Fatalf("WriteStoredToken: %v", err)
+	}
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -80,7 +81,7 @@ func writeFile(t *testing.T, path, content string) {
 
 func TestUploadFileThenRetrieveRoundTrip(t *testing.T) {
 	withSandbox(t)
-	srv := fakeBackend(t)
+	srv := fakeWcpHost(t)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "notes.txt")
@@ -94,7 +95,7 @@ func TestUploadFileThenRetrieveRoundTrip(t *testing.T) {
 
 func TestUploadAndImplicitRetrieveViaCode(t *testing.T) {
 	withSandbox(t)
-	srv := fakeBackend(t)
+	srv := fakeWcpHost(t)
 
 	f, _ := ParseArgs([]string{"-n", "-u", "--host", srv.URL})
 	emitted, exitCode := uploadText(f, "plain text payload", "")
@@ -114,7 +115,7 @@ func TestUploadAndImplicitRetrieveViaCode(t *testing.T) {
 
 func TestUploadEncryptedThenExplicitRetrieve(t *testing.T) {
 	withSandbox(t)
-	srv := fakeBackend(t)
+	srv := fakeWcpHost(t)
 
 	f, _ := ParseArgs([]string{"-n", "-e", "--host", srv.URL})
 	emitted, exitCode := uploadText(f, "secret payload", "")
@@ -130,5 +131,18 @@ func TestUploadEncryptedThenExplicitRetrieve(t *testing.T) {
 	exitCode = explicitRetrieve(rf, parts[0], parts[1], "", stdoutSink)
 	if exitCode != 0 {
 		t.Fatalf("explicitRetrieve exit = %d", exitCode)
+	}
+}
+
+func TestImplicitRetrieveMissFallsBackToText(t *testing.T) {
+	withSandbox(t)
+	srv := fakeWcpHost(t)
+
+	f, _ := ParseArgs([]string{"-n", "--host", srv.URL})
+	if ok, _ := implicitRetrieve(f, "Simple", stdoutSink); ok {
+		t.Error("a missing code without a key should be uploaded as text")
+	}
+	if ok, code := implicitRetrieve(f, "Simple-somekey", stdoutSink); !ok || code == 0 {
+		t.Errorf("a missing code with a key should fail, got ok=%v code=%d", ok, code)
 	}
 }

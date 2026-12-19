@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 )
 
 // doUpdate has two shapes. Run from a local repo clone (the dev
@@ -31,6 +33,9 @@ func doUpdate() int {
 		printError(err.Error())
 		return 1
 	}
+
+	// Clear the .exe a previous Windows update had to leave while it ran
+	os.Remove(installedReal + ".old")
 
 	if installedReal == srcPath {
 		return selfUpdateFromRelease(installedReal)
@@ -81,10 +86,38 @@ func filesEqual(a, b string) (bool, error) {
 	return bytes.Equal(da, db), nil
 }
 
+// copyExecutable replaces dst with src's bytes by writing a sibling file
+// and renaming it into place, which also works while dst is running.
 func copyExecutable(src, dst string) error {
 	data, err := os.ReadFile(src)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading %s: %w", src, err)
 	}
-	return os.WriteFile(dst, data, 0o755)
+	tmp := dst + ".new"
+	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		return fmt.Errorf("writing %s: %w", tmp, err)
+	}
+
+	// Windows can't replace a running .exe, but can move it aside
+	old := dst + ".old"
+	if runtime.GOOS == "windows" {
+		os.Remove(old)
+		err := os.Rename(dst, old)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			os.Remove(tmp)
+			return fmt.Errorf("moving %s aside: %w", dst, err)
+		}
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		os.Remove(tmp)
+		if runtime.GOOS == "windows" {
+			os.Rename(old, dst)
+		}
+		return fmt.Errorf("replacing %s: %w", dst, err)
+	}
+	// Fails for the running .exe; the next update removes that one
+	if runtime.GOOS == "windows" {
+		os.Remove(old)
+	}
+	return nil
 }

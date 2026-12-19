@@ -3,11 +3,11 @@
 # wcp-host in box h, all from tests/sandbox/sandbox.sh. Starts from
 # cleared boxes. Pass a URL to test against another front for h (for
 # example a trycloudflare.com tunnel); the default is h directly. With
-# SWCP set (e.g. "ssh u24@u24-1 swcp"), tokens come from that remote
+# SWCP set (e.g. "ssh <user>@<server> swcp"), tokens come from that remote
 # wcp-host instead and box h is not started.
 #
 #   bash tests/sandbox/sendrecv.sh [host-url]
-#   SWCP="ssh u24@u24-1 swcp" bash tests/sandbox/sendrecv.sh http://100.96.24.67:8081
+#   SWCP="ssh <user>@<server> swcp" bash tests/sandbox/sendrecv.sh http://<server-ip>:8081
 set -uo pipefail
 
 readonly HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,7 +77,7 @@ issue_token() {
 
 # code_of pulls the first user/code[-key] token out of an upload's output.
 code_of() {
-    grep -oE '[a-z0-9_-]+/[PTW][A-Za-z0-9]+(-[A-Za-z0-9]+)?' <<< "$1" | head -1
+    grep -oE '[a-z0-9_-]+/[PTS][A-Za-z0-9]+(-[A-Za-z0-9]+)?' <<< "$1" | head -1
 }
 
 
@@ -109,7 +109,7 @@ expect_eq "a: fetches own P code" "$(box a wcp . "$PERM" -n 2>/dev/null)" \
     "perm from alice"
 check "b: refused alice's private P code" fail box b wcp . "$PERM" -n
 
-out="$(box a sh -c 'echo "temp from alice" | wcp -b w -n' 2>&1)"
+out="$(box a sh -c 'echo "temp from alice" | wcp -n' 2>&1)"
 TEMP="$(code_of "$out")"
 expect_eq "a: fetches own temp code" "$(box a wcp . "$TEMP" -n 2>/dev/null)" \
     "temp from alice"
@@ -118,8 +118,8 @@ check "b: refused alice's temp code" fail box b wcp . "$TEMP" -n
 out="$(box a sh -c 'echo "shared by alice" | wcp -w -n' 2>&1)"
 SHARE="$(code_of "$out")"
 echo "share code: $SHARE" >> "$LOG"
-expect_eq "a: -w gives a W code with a key" \
-    "$([[ "$SHARE" =~ ^alice/W[A-Za-z0-9]+-[A-Za-z0-9]+$ ]] && echo yes)" yes
+expect_eq "a: -w gives an S code with a key" \
+    "$([[ "$SHARE" =~ ^alice/S[A-Za-z0-9]{5}-[A-Za-z0-9]+$ ]] && echo yes)" yes
 expect_eq "b: fetches alice's share" "$(box b wcp . "$SHARE" -n 2>/dev/null)" \
     "shared by alice"
 check "b: share without its key does not decrypt" fail \
