@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"wcp/utils/config"
@@ -12,6 +13,17 @@ import (
 var verbTargets = map[string]bool{
 	"key": true, "user": true, "crid": true, "hotkey": true,
 	"download-path": true, "host": true, "token": true,
+}
+
+// verbTargetList names verbTargets for messages, in a fixed order.
+func verbTargetList() string {
+	names := make([]string, 0, len(verbTargets)+1)
+	for name := range verbTargets {
+		names = append(names, name)
+	}
+	names = append(names, "history")
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // isVerbCommand reports whether args looks like `wcp get|set|clear

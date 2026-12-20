@@ -246,18 +246,44 @@
       "You will type it each time you open this page. Five wrong PINs sign " +
       "this browser out.", "Save", async (pin) => {
         login = { token: bundle.token, key: bundle.key };
-        const resp = await postJSON(
-          "/" + encodeURIComponent(pageUser) + "/browser", { pin });
-        if (!resp.ok) {
+        try {
+          await saveLogin(pin);
+        } catch (err) {
           login = null;
-          throw new Error(await errorText(resp));
+          throw err;
         }
-        const reply = await resp.json();
-        const sealed = WcpCrypto.encrypt(encoder.encode(JSON.stringify(login)),
-          reply.secret + ":" + pin);
-        localStorage.setItem(storageKey(pageUser),
-          JSON.stringify({ browser: reply.browser, sealed }));
-        login.browser = reply.browser;
+        openHome();
+      });
+  }
+
+  // saveLogin signs this browser in under pin and keeps the login sealed
+  // with the secret the server hands back
+  async function saveLogin(pin) {
+    const resp = await postJSON("/" + encodeURIComponent(pageUser) + "/browser", { pin });
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const reply = await resp.json();
+    const kept = { token: login.token, key: login.key };
+    const sealed = WcpCrypto.encrypt(encoder.encode(JSON.stringify(kept)),
+      reply.secret + ":" + pin);
+    localStorage.setItem(storageKey(pageUser),
+      JSON.stringify({ browser: reply.browser, sealed }));
+    login.browser = reply.browser;
+  }
+
+  // changePin signs this browser in again under a new PIN, then signs
+  // out the old sign-in so the old PIN stops working
+  function changePin() {
+    askPin("Choose a new PIN", "The old PIN stops working. Reload the page to " +
+      "keep it instead.", "Save", async (pin) => {
+        const old = login.browser;
+        await saveLogin(pin);
+        try {
+          await postJSON("/" + encodeURIComponent(pageUser) + "/browser/forget",
+            { browser: old });
+        } catch (err) {
+          // The old sign-in is unusable here already; the server drops
+          // it later among the oldest
+        }
         openHome();
       });
   }
@@ -475,9 +501,17 @@
 
     $("signin-form").onsubmit = (event) => {
       event.preventDefault();
-      const link = parseJoin($("signin-input").value);
+      const text = $("signin-input").value;
+      const link = parseJoin(text);
+      const share = link ? null : parseShare(text);
+      // A share pasted here opens on its own page
+      if (share && /^s[0-9a-z]{5,6}$/.test(share.code)) {
+        location.href = "/" + share.user + "/" + share.code + "#" + share.key;
+        return;
+      }
       if (!link) {
-        fail("signin-error", "That does not look like a sign-in link or join line.");
+        fail("signin-error", "That does not look like a sign-in link, join line " +
+          "or share.");
         return;
       }
       if (link.user !== pageUser) {
@@ -494,6 +528,7 @@
     $("viewer-close").onclick = () => { $("viewer").hidden = true; };
     $("lock").onclick = () => location.reload();
     $("forget").onclick = forget;
+    $("change-pin").onclick = changePin;
 
     const hash = decodeURIComponent(location.hash.slice(1));
     if (hash.startsWith("join=")) {
@@ -525,7 +560,8 @@
         decodeURIComponent(location.hash.slice(1)));
       return;
     }
-    if (parts.length === 1) {
+    // "share" is no user: /share is where people look to open one
+    if (parts.length === 1 && parts[0] !== "share") {
       openUserPage(decodeURIComponent(parts[0]));
       return;
     }

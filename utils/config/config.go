@@ -227,6 +227,9 @@ func ValidateUsername(username string) error {
 	if len(username) > MaxUsernameLen {
 		return fmt.Errorf("config: a username is at most %d characters", MaxUsernameLen)
 	}
+	if username == "share" {
+		return errors.New(`config: "share" is reserved for the page that opens shares`)
+	}
 	for _, r := range username {
 		isLower := r >= 'a' && r <= 'z'
 		isDigit := r >= '0' && r <= '9'

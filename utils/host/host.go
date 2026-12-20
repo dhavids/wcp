@@ -8,10 +8,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"wcp/utils/config"
 	"wcp/utils/index"
+	"wcp/utils/rtlog"
 )
 
 // defaultDataDir is where per-user indexes and blobs live absent a
@@ -42,6 +44,8 @@ func Run(args []string, buildVersion string) int {
 			return runSetRetention(args[1:])
 		case "--set-quota":
 			return runSetQuota(args[1:])
+		case "--show-log":
+			return runShowLog(args[1:])
 		case "--setup":
 			return runSetup(args[1:])
 		case "--version":
@@ -64,10 +68,11 @@ func newMux(dataDir string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &api{store: store, dataDir: dataDir}
+	a := &api{store: store, dataDir: dataDir, log: openServerLog(dataDir)}
+	go flushTalliesEvery(a.log)
 	mux := http.NewServeMux()
 	a.routes(mux)
-	return a.limitGuesses(mux), nil
+	return a.logRequests(a.limitGuesses(mux)), nil
 }
 
 // serveFlagSet builds the default (no subcommand) mode's flags —
@@ -102,7 +107,32 @@ func runServe(args []string) int {
 		return 1
 	}
 	log.Printf("server: listening on %s (data dir %s)", *addr, *dataDir)
+	openServerLog(*dataDir).Event("listening", map[string]any{"addr": *addr})
+	flushOnStop(*dataDir)
 	if err := http.Serve(ln, mux); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// runShowLog backs `server --show-log`: prints the request log's last
+// lines readably, and with --follow keeps printing new ones.
+func runShowLog(args []string) int {
+	fs := flag.NewFlagSet("server --show-log", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", defaultDataDir, "data directory (indexes + blobs)")
+	lines := fs.Int("lines", 20, "how many of the last lines to print")
+	follow := fs.Bool("follow", false, "keep printing new lines")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	path := filepath.Join(*dataDir, serverLogName)
+	err := rtlog.Tail(os.Stdout, path, *lines, *follow)
+	if os.IsNotExist(err) {
+		fmt.Fprintf(os.Stderr, "server: no log yet at %s — it starts with the server\n", path)
+		return 1
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

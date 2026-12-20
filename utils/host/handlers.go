@@ -12,6 +12,7 @@ import (
 
 	"wcp/utils/config"
 	"wcp/utils/index"
+	"wcp/utils/rtlog"
 )
 
 // maxUploadBytes is wcp-host's per-upload cap (750MB).
@@ -27,6 +28,7 @@ type api struct {
 	store   *index.Store
 	dataDir string
 	guesses guessLimiter
+	log     *rtlog.ServerLog
 }
 
 // checkRow is one line of a `wcp check` listing.
@@ -102,11 +104,13 @@ func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 		Size:       header.Size,
 	}
 
-	code, err := a.addEntry(user, r.FormValue("mode"), entry)
+	mode := r.FormValue("mode")
+	code, err := a.addEntry(user, mode, entry)
 	if err != nil {
 		http.Error(w, err.Error(), httpStatus(err))
 		return
 	}
+	a.logUpload(r, user, mode, code, header.Size)
 	fmt.Fprint(w, code)
 }
 
@@ -324,6 +328,7 @@ func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	noReuse(w)
 	w.Write(data)
 }
 

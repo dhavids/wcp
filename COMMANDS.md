@@ -23,7 +23,7 @@ Usage:
                                  or on --host; --install starts it with the
                                  machine (admin shell on Windows, sudo on macOS)
   wcp add <user> [--login]       on the server: create a user, print a join line
-  wcp admin users|reset|quota|retention   on the server: manage users
+  wcp admin users|reset|quota|retention|log   on the server: manage it
   wcp join <line>                sign this device in with a join line
   wcp invite                     print a join line for another of your devices
   wcp invite --web               print a link that signs a browser in
@@ -42,7 +42,8 @@ Options:
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
   -l, --link             print the full URL instead of the short code
-  -f, --force            encrypt a file of any type, up to 100 MB
+  -f, --force            encrypt a file of any type, up to 100 MB; upload
+                         words that are short or look like a command
   -a, --accumulate       append stdin, text or the clipboard to the buffer
                          with nothing to append, shows the buffer instead
   -s, --send             upload the accumulated buffer and clear it

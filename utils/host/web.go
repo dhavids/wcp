@@ -52,10 +52,22 @@ func wantsPage(r *http.Request) bool {
 }
 
 func servePage(w http.ResponseWriter, r *http.Request) {
-	serveEmbedded(w, "web/index.html")
+	serveEmbedded(w, "web/index.html", noReuse)
 }
 
-func serveEmbedded(w http.ResponseWriter, name string) {
+// noReuse stops a browser reusing a stored copy: a page and the
+// encrypted upload it fetches share a URL, told apart by Accept, so
+// going back to a share must not show its ciphertext.
+func noReuse(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept, Sec-Fetch-Dest")
+}
+
+// serveEmbedded serves one of the page's files; extra adjusts the
+// headers after the shared ones.
+func serveEmbedded(
+	w http.ResponseWriter, name string, extra ...func(http.ResponseWriter),
+) {
 	data, err := webFiles.ReadFile(name)
 	contentType, known := webTypes[path.Ext(name)]
 	if err != nil || !known {
@@ -64,6 +76,9 @@ func serveEmbedded(w http.ResponseWriter, name string) {
 	}
 	for k, v := range pageHeaders {
 		w.Header().Set(k, v)
+	}
+	for _, adjust := range extra {
+		adjust(w)
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Write(data)
