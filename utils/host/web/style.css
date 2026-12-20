@@ -142,12 +142,21 @@ button.link {
 
 button.small { padding: 0.3rem 0.75rem; font-size: 0.9rem; }
 
-table { width: 100%; border-collapse: collapse; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 td { padding: 0.4rem 0.5rem 0.4rem 0; border-top: 1px solid var(--line); }
 td:last-child { text-align: right; padding-right: 0; }
 td.code {
   width: 4.5rem;
   font-family: ui-monospace, Menlo, Consolas, monospace;
 }
-td.file { word-break: break-all; }
-td.when { color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
+td.file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.when { width: 7.5rem; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
+td.actions { width: 13rem; white-space: nowrap; }
+td.empty { color: var(--muted); font-size: 0.9rem; }
+
+@media (max-width: 560px) {
+  td.code { width: 3.75rem; }
+  td.when { display: none; }
+  td.actions { width: 10.5rem; }
+  td.actions button.small { padding: 0.25rem 0.4rem; font-size: 0.8rem; }
+}

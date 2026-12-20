@@ -372,14 +372,16 @@
   async function fill(body, rows) {
     body.replaceChildren();
     if (!rows.length) {
-      const empty = el("td", { className: "when", textContent: "Nothing here." });
+      const empty = el("td", { className: "empty", colSpan: 4,
+        textContent: "Nothing here." });
       body.append(el("tr", {}, [empty]));
       return;
     }
     const sealed = [];
     for (const row of rows) {
-      const when = row.uploaded_at ? new Date(row.uploaded_at).toLocaleString() : "";
+      const when = row.uploaded_at ? shortDate(new Date(row.uploaded_at)) : "";
       const file = el("td", { className: "file", textContent: plainName(row) });
+      file.title = file.textContent;
       const openButton = el("button", { type: "button", className: "small",
         textContent: "Open" });
       openButton.onclick = () => openEntry(row.code, row.name || "");
@@ -397,7 +399,7 @@
         el("td", { className: "code", textContent: row.code }),
         file,
         el("td", { className: "when", textContent: when }),
-        el("td", {}, buttons),
+        el("td", { className: "actions" }, buttons),
       ]));
       if (row.label) sealed.push([row, file]);
     }
@@ -413,6 +415,7 @@
       row.name = label.kind === "name" ? label.value : "";
       file.textContent = label.kind === "name" ? label.value :
         label.kind === "text" ? "\u201c" + label.value + "\u201d" : "data";
+      file.title = file.textContent;
     }
   }
 
@@ -484,6 +487,12 @@
     }
     $("viewer").hidden = true;
     refresh();
+  }
+
+  // shortDate formats a time as "20 Dec 22:29"
+  function shortDate(d) {
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " +
+      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   }
 
   // plainName is what a row shows before, or without, its label
