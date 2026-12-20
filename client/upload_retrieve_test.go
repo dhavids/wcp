@@ -146,3 +146,17 @@ func TestImplicitRetrieveMissFallsBackToText(t *testing.T) {
 		t.Errorf("a missing code with a key should fail, got ok=%v code=%d", ok, code)
 	}
 }
+
+func TestCompareVersions(t *testing.T) {
+	ordered := []string{"dev", "v0.1.1", "v0.1.2-beta.1", "v0.1.2-beta.2",
+		"v0.1.2-beta.10", "v0.1.2", "v0.2.0"}
+	for i := range ordered {
+		for j := range ordered {
+			want := boolCompare(i > j, i < j)
+			if got := compareVersions(ordered[i], ordered[j]); got != want {
+				t.Errorf("compareVersions(%s, %s) = %d, want %d",
+					ordered[i], ordered[j], got, want)
+			}
+		}
+	}
+}

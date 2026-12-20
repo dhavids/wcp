@@ -23,7 +23,9 @@ const minArgTextLen = 10
 // wrong arguments are a mistake rather than text to upload.
 var commandWords = map[string]bool{
 	"check": true, "serve": true, "add": true, "admin": true, "join": true,
-	"invite": true, "stop": true, "help": true, "version": true,
+	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
+	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
+	"post": true, "inbox": true,
 }
 
 func main() {
@@ -38,6 +40,9 @@ func dispatch(args []string) int {
 	mode := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
 	if !isHotkeyDaemonArgs(args[1:]) && !targetsHotkeyVerb(args[1:]) {
 		maybeHealHotkeyDaemon()
+	}
+	if len(args) < 2 || args[1] != "queue" {
+		kickQueue()
 	}
 	switch mode {
 	case "wcpc":
@@ -74,6 +79,30 @@ func runWcp(args []string) int {
 			return runAdmin(args[1:])
 		case "stop":
 			return runStop(args[1:])
+		case "queue":
+			return runQueue(args[1:])
+		case "post":
+			return rtlog.Track(entryPoint(), "post", args, func() int {
+				return runPost(args[1:])
+			})
+		case "inbox":
+			return rtlog.Track(entryPoint(), "inbox", args, func() int {
+				return runInbox(args[1:])
+			})
+		case "hosts":
+			return runHosts(args[1:])
+		case "share":
+			return rtlog.Track(entryPoint(), "share", args, func() int {
+				return runShare(args[1:])
+			})
+		case "switch":
+			return runSwitch(args[1:])
+		case "leave":
+			return runLeave(args[1:])
+		case "rm":
+			return rtlog.Track(entryPoint(), "rm", args, func() int {
+				return runRm(args[1:])
+			})
 		}
 	}
 	if len(args) > 0 && args[0] == "check" {
@@ -99,7 +128,9 @@ func runWcp(args []string) int {
 		return 0
 	}
 	if f.Update {
-		return rtlog.Track(entryPoint(), "update", args, func() int { return doUpdate() })
+		return rtlog.Track(entryPoint(), "update", args, func() int {
+			return doUpdate(f.Beta)
+		})
 	}
 	if f.Uninstall {
 		return rtlog.Track(
@@ -121,6 +152,15 @@ func runWcp(args []string) int {
 		return rtlog.Track(
 			entryPoint(), "paste", args, func() int { return runPasteUpload(f) },
 		)
+	}
+	if f.CodeToClipboard {
+		if len(f.Args) != 1 {
+			printError("-x takes one code to put on the clipboard")
+			return 1
+		}
+		return rtlog.Track(entryPoint(), "to-clipboard", args, func() int {
+			return explicitRetrieve(f, f.Args[0], "", "", stdoutSink)
+		})
 	}
 
 	if len(f.Args) > 0 && f.Args[0] == "." {
@@ -249,6 +289,11 @@ func doUpload(f *Flags) int {
 	case fileExists(joined):
 		return uploadFile(f, joined)
 	default:
+		if looksLikeWcpHostTarget(joined) && !f.Force {
+			printMiss(fmt.Sprintf("%q", joined))
+			printInfo("To upload it as text: wcp -f " + joined)
+			return 1
+		}
 		if reason := notTextReason(joined); reason != "" && !f.Force {
 			printError(reason + ", so it was not uploaded — to upload it as text: wcp -f " +
 				joined)
@@ -275,8 +320,6 @@ func notTextReason(text string) string {
 			text, first, verbTargetList())
 	case commandWords[first]:
 		return fmt.Sprintf("%q looks like a wcp command (see wcp -h)", text)
-	case looksLikeWcpHostTarget(text):
-		return fmt.Sprintf("there is no code %q on this server", text)
 	case len([]rune(text)) < minArgTextLen:
 		return fmt.Sprintf("%q is under %d characters, which is often a typo",
 			text, minArgTextLen)

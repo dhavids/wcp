@@ -11,6 +11,10 @@
 #   bash promote.sh --apply --push --release v0.1.0|patch|minor|major
 #                                        also tag main and push the tag,
 #                                        which starts the release workflow
+#   bash promote.sh --beta [--push]      tag dev's tip as the next beta
+#                                        (v0.1.2-beta.1, …) and push only
+#                                        the tag: a pre-release for test
+#                                        machines; main is untouched
 set -euo pipefail
 
 readonly DEV_BRANCH="dev"
@@ -21,6 +25,7 @@ apply=0
 reapply=0
 push=0
 release=""
+beta=0
 message=""
 only=""
 skip=""
@@ -99,16 +104,21 @@ filtered_tree() {
     rm -rf "$work" "$work.index"
 }
 
+# all_tags prints every v* tag, local or remote, once each.
+all_tags() {
+    { git tag -l 'v*'; git ls-remote --tags --refs "$REMOTE" 'v*' |
+        sed 's#.*refs/tags/##'; } | sort -uV
+}
+
 # next_tag turns patch|minor|major into the next version after the
-# newest v* tag (local or remote), or echoes an explicit tag back.
+# newest released v* tag (betas don't count), or echoes an explicit tag.
 next_tag() {
     local latest major minor patch
     case "$1" in
         patch|minor|major) ;;
         *) echo "$1"; return ;;
     esac
-    latest="$({ git tag -l 'v*'; git ls-remote --tags --refs "$REMOTE" 'v*' |
-        sed 's#.*refs/tags/##'; } | sort -uV | tail -1)"
+    latest="$(all_tags | grep -v -- - | tail -1)"
     latest="${latest:-v0.0.0}"
     IFS=. read -r major minor patch <<< "${latest#v}"
     case "$1" in
@@ -116,6 +126,15 @@ next_tag() {
         minor) echo "v$major.$((minor + 1)).0" ;;
         patch) echo "v$major.$minor.$((patch + 1))" ;;
     esac
+}
+
+# beta_tag prints the next beta of the next patch release: v0.1.2-beta.3
+# after v0.1.2-beta.2.
+beta_tag() {
+    local base count
+    base="$(next_tag patch)"
+    count="$(all_tags | grep -c -- "^$base-beta\." || true)"
+    echo "$base-beta.$((count + 1))"
 }
 
 
@@ -202,6 +221,21 @@ step_push() {
     git push "$REMOTE" "$DEV_BRANCH" "$MAIN_BRANCH"
 }
 
+step_beta() {
+    local tag
+    tag="$(beta_tag)"
+    print_info "$DEV_BRANCH $(git rev-parse --short "$DEV_BRANCH") -> beta $tag"
+    if [[ "$push" -eq 0 ]]; then
+        print_info "preview only -- run with --beta --push to tag and push it"
+        return
+    fi
+    git tag "$tag" "$DEV_BRANCH"
+    git push "$REMOTE" "$tag"
+    print_info "pushed beta $tag -- the workflow builds a pre-release:"
+    print_info "  https://github.com/dhavids/wcp/actions"
+    print_info "test machines take it with: wcp --update --beta"
+}
+
 step_release() {
     local tag="$release"
     git tag "$tag" "$MAIN_BRANCH"
@@ -219,6 +253,7 @@ while [[ $# -gt 0 ]]; do
         --reapply) apply=1; reapply=1; shift ;;
         --push) push=1; shift ;;
         --release) release="$2"; shift 2 ;;
+        --beta) beta=1; shift ;;
         --message) message="$2"; shift 2 ;;
         --only) only="$2"; shift 2 ;;
         --skip) skip="$2"; shift 2 ;;
@@ -226,7 +261,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ "$push" -eq 1 ]] && [[ "$apply" -eq 0 ]]; then
+if [[ "$beta" -eq 1 ]] && { [[ "$apply" -eq 1 ]] || [[ -n "$release" ]]; }; then
+    print_error "--beta tags dev on its own: no --apply or --release with it"
+    exit 1
+fi
+if [[ "$push" -eq 1 ]] && [[ "$apply" -eq 0 ]] && [[ "$beta" -eq 0 ]]; then
     print_error "--push needs --apply (or --reapply)"
     exit 1
 fi
@@ -251,6 +290,14 @@ fi
 # Run
 
 should_run check && step_check
+if [[ "$beta" -eq 1 ]]; then
+    if [[ "$push" -eq 1 ]]; then
+        should_run test && step_test
+        should_run docs && step_docs
+    fi
+    step_beta
+    exit 0
+fi
 if [[ "$apply" -eq 1 ]]; then
     should_run test && step_test
     should_run docs && step_docs

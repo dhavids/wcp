@@ -1,0 +1,313 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/crypto/nacl/box"
+
+	"wcp/utils/backend"
+	"wcp/utils/cipher"
+	"wcp/utils/config"
+)
+
+const (
+	postUsage  = "usage: wcp post <user> <file | code | text...> (-f: the text as is)"
+	inboxUsage = "usage: wcp inbox [<n> | rm <n>...]"
+)
+
+// runPost handles `wcp post <user> <file | text...>`: seals a file,
+// text or piped input to another user on the same server, for their
+// wcp inbox. Only that user's devices can open it.
+func runPost(args []string) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		printError(postUsage)
+		return 2
+	}
+	to, rest := args[0], args[1:]
+	if len(rest) > 0 && (rest[0] == "-f" || rest[0] == "--force") {
+		rest = append([]string{"--"}, rest[1:]...)
+	}
+	host, user, token, ok := postLogin()
+	if !ok {
+		return 1
+	}
+
+	plain, fileName, err := postContent(rest)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	// One word shaped like a code posts that code's content; -f posts the word
+	if len(rest) == 1 && rest[0] != "--" && fileName == "" &&
+		looksLikeWcpHostTarget(rest[0]) {
+		bare, err := ownCodes(rest, user)
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		if plain, fileName, ok = openOwnCode(host, user, token, bare[0]); !ok {
+			return 1
+		}
+	}
+	if len(plain) > maxForceSize {
+		printError("that is over " + humanSize(maxForceSize) + ", the most wcp post sends")
+		return 1
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), backend.UploadMaxTime)
+	defer cancel()
+	keys, err := backend.GetPostKeys(ctx, host, user, token, to)
+	if errors.Is(err, backend.ErrNotFound) {
+		printError(fmt.Sprintf("%s has no inbox yet. Ask them to run wcp inbox once.", to))
+		return 1
+	}
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	public, err := decodeKey(keys.Public)
+	if err != nil {
+		printError(fmt.Sprintf("%s's inbox key is not valid", to))
+		return 1
+	}
+
+	body := plain
+	if fileName != "" {
+		body = append([]byte("wcp-name:"+fileName+"\n"), plain...)
+	}
+	sealed, err := box.SealAnonymous(nil, body, public, rand.Reader)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	label, err := box.SealAnonymous(nil, []byte(labelText(plain, fileName)), public, rand.Reader)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+
+	if _, err := backend.PostWcpHost(ctx, host, user, token, to,
+		base64.StdEncoding.EncodeToString(label), sealed); err != nil {
+		printError(err.Error())
+		return 1
+	}
+	what := "text"
+	if fileName != "" {
+		what = fileName
+	}
+	printInfo(fmt.Sprintf("Sent %s to %s's inbox.", what, to))
+	return 0
+}
+
+// runInbox handles `wcp inbox [<n> | rm <n>...]`: lists what others
+// posted to this user, opens item n (saving a file, printing text), or
+// deletes items. The first run sets up the user's inbox keys.
+func runInbox(args []string) int {
+	host, user, token, ok := postLogin()
+	if !ok {
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), backend.DownloadMaxTime)
+	defer cancel()
+	public, private, err := inboxKeys(ctx, host, user, token)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+
+	switch {
+	case len(args) == 0:
+		return listInbox(ctx, host, user, token, public, private)
+	case len(args) == 1 && args[0] != "rm":
+		return openInboxItem(ctx, host, user, token, args[0], public, private)
+	case len(args) > 1 && args[0] == "rm":
+		failed := 0
+		for _, id := range args[1:] {
+			err := backend.DeleteWcpHost(ctx, host, user, token, "inbox/"+id)
+			if err != nil {
+				printError(fmt.Sprintf("Inbox item %s: %v", id, err))
+				failed++
+				continue
+			}
+			printInfo("Deleted inbox item " + id + ".")
+		}
+		if failed > 0 {
+			return 1
+		}
+		return 0
+	}
+	printError(inboxUsage)
+	return 2
+}
+
+// Helpers
+
+// postLogin returns the active login, which post and inbox need with
+// its stored key.
+func postLogin() (host, user, token string, ok bool) {
+	host, err := config.ReadStoredHost()
+	if err != nil || host == "" {
+		printError("Not signed in to a server. Run wcp join <line> first.")
+		return "", "", "", false
+	}
+	user, token, err = requireStoredLogin()
+	if err != nil {
+		printError(err.Error())
+		return "", "", "", false
+	}
+	return host, user, token, true
+}
+
+// postContent reads what to post: a file, text arguments, or stdin.
+func postContent(args []string) (data []byte, fileName string, err error) {
+	literal := len(args) > 0 && args[0] == "--"
+	if literal {
+		args = args[1:]
+	}
+	if len(args) == 1 && !literal && isUploadableFile(args[0]) {
+		data, err = os.ReadFile(args[0])
+		return data, filepath.Base(args[0]), err
+	}
+	if len(args) > 0 {
+		return []byte(strings.Join(args, " ")), "", nil
+	}
+	if isTerminal(os.Stdin) {
+		return nil, "", errors.New(postUsage)
+	}
+	data, err = readAllStdin()
+	return data, "", err
+}
+
+// inboxKeys returns user's inbox key pair, opening the private key with
+// the stored key, or creates and saves the pair on first use.
+func inboxKeys(
+	ctx context.Context, host, user, token string,
+) (public, private *[32]byte, err error) {
+	stored, err := config.ReadStoredKey()
+	if err != nil {
+		return nil, nil, err
+	}
+	if stored == "" {
+		return nil, nil, errors.New("the inbox needs this device's stored key " +
+			"(wcp get key on another of your devices, wcp set key <key> here)")
+	}
+
+	keys, err := backend.GetPostKeys(ctx, host, user, token, user)
+	if errors.Is(err, backend.ErrNotFound) {
+		if keys, err = createInboxKeys(ctx, host, user, token, stored); err != nil {
+			return nil, nil, err
+		}
+	} else if err != nil {
+		return nil, nil, err
+	}
+
+	public, err = decodeKey(keys.Public)
+	if err != nil {
+		return nil, nil, errors.New("this user's inbox key on the server is not valid")
+	}
+	opened, err := cipher.Decrypt(keys.SealedPrivate, stored)
+	if err != nil {
+		return nil, nil, errors.New("this device's stored key does not open the " +
+			"inbox key — it differs from your other devices' key")
+	}
+	private, err = decodeKey(string(opened))
+	if err != nil {
+		return nil, nil, errors.New("the inbox key on the server is not valid")
+	}
+	return public, private, nil
+}
+
+// createInboxKeys makes user's key pair and saves it on the server,
+// taking the pair another device saved first if it raced this one.
+func createInboxKeys(
+	ctx context.Context, host, user, token, stored string,
+) (backend.PostKeys, error) {
+	public, private, err := box.GenerateKey(rand.Reader)
+	if err != nil {
+		return backend.PostKeys{}, err
+	}
+	sealed, err := cipher.Encrypt([]byte(base64.StdEncoding.EncodeToString(private[:])), stored)
+	if err != nil {
+		return backend.PostKeys{}, err
+	}
+	keys := backend.PostKeys{
+		Public: base64.StdEncoding.EncodeToString(public[:]), SealedPrivate: sealed,
+	}
+	err = backend.SetPostKeys(ctx, host, user, token, keys)
+	if errors.Is(err, backend.ErrKeysExist) {
+		return backend.GetPostKeys(ctx, host, user, token, user)
+	}
+	if err != nil {
+		return backend.PostKeys{}, err
+	}
+	printInfo("Your inbox is set up. Others can now wcp post " + user + " <file>.")
+	return keys, nil
+}
+
+func listInbox(
+	ctx context.Context, host, user, token string, public, private *[32]byte,
+) int {
+	rows, err := backend.ListInbox(ctx, host, user, token)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if len(rows) == 0 {
+		printInfo("Your inbox is empty.")
+		return 0
+	}
+	for _, row := range rows {
+		name, size := "(unreadable)", row.Size
+		sealed, err := base64.StdEncoding.DecodeString(row.Label)
+		if plain, ok := box.OpenAnonymous(nil, sealed, public, private); err == nil && ok {
+			name, size = parseLabel(plain, row.Size)
+		}
+		fmt.Printf("  %-4s from %-10s %s  %7s  %s\n", row.ID, row.From, fitName(name),
+			humanSize(int(size)), row.SentAt.Local().Format("2006-01-02 15:04"))
+	}
+	printInfo("Open one with wcp inbox <n>; delete with wcp inbox rm <n>.")
+	return 0
+}
+
+func openInboxItem(
+	ctx context.Context, host, user, token, id string, public, private *[32]byte,
+) int {
+	sealed, err := backend.GetInboxItem(ctx, host, user, token, id)
+	if errors.Is(err, backend.ErrNotFound) {
+		printError("There is no inbox item " + id + ". wcp inbox lists them.")
+		return 1
+	}
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	plain, ok := box.OpenAnonymous(nil, sealed, public, private)
+	if !ok {
+		printError("Inbox item " + id + " can't be opened with your inbox key.")
+		return 1
+	}
+	f, err := ParseArgs(nil)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	return emitPlaintext(f, plain, "", stdoutSink)
+}
+
+// decodeKey reads a base64 32-byte box key.
+func decodeKey(text string) (*[32]byte, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
+	if err != nil || len(raw) != 32 {
+		return nil, errors.New("not a 32-byte key")
+	}
+	var key [32]byte
+	copy(key[:], raw)
+	return &key, nil
+}

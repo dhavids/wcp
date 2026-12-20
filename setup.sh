@@ -1,9 +1,10 @@
 #!/bin/bash
 # Run second (after setup-ssh.sh), as the admin user it created: installs
 # whatever the chosen deployment style needs (Docker, Tailscale), then
-# fetches the wcp-server release binary if none is present, then runs
-# its own --setup to generate the systemd unit / Docker files.
-# WCP_VERSION pins the release (default: latest). User creation and SSH
+# fetches the wcp-server release binary if none is present, runs its own
+# --setup to generate the systemd unit / Docker files, starts the server,
+# and checks that it answers.
+# WCP_VERSION pins the release (default: latest; --beta for the newest beta). User creation and SSH
 # hardening are setup-ssh.sh's job, not this script's -- see --help there.
 set -euo pipefail
 
@@ -19,6 +20,8 @@ ADDR=""
 CONTAINER=""
 DATA_DIR=""
 BUILD=""
+TAILNET_PORT=""
+PUBLIC_HOST=""
 ONLY=""
 SKIP=""
 START=""
@@ -40,8 +43,13 @@ Optional:
   --addr ADDR          Listen address override (passed to server --setup)
   --container NAME     Docker mode: container name
   --data-dir DIR       Bare metal mode: data directory
+  --beta               Use the newest beta release (a test build)
   --build              Docker mode: build the image from source instead of
                        pulling the release image
+  --tailnet-port PORT  Also serve wcp to the tailnet over HTTPS on PORT
+                       with Tailscale Serve, e.g. when it listens on
+                       127.0.0.1 behind a tunnel
+  --public-host HOST   Check https://HOST answers too (a tunnel's name)
   --only STEPS         Run only these comma-separated steps
   --skip STEPS         Run all steps except these comma-separated ones
   --start STEP         Resume from this step onward
@@ -56,6 +64,10 @@ Steps (run in this order by default):
   install-req   Install whatever --mode/--network need (docker, tailscale)
   fetch-server  Download the wcp-server release binary unless one is present
   generate      Run server --setup to write the systemd/Docker files
+  up            Start the server from the files generate wrote
+  serve         Tailscale Serve on --tailnet-port (skipped without it)
+  verify        Check the server answers locally, on the tailnet and at
+                --public-host
 STEPS
 }
 
@@ -103,6 +115,11 @@ step_fetch_server() {
         *) print_error "no wcp-server release for $(uname -m)"; exit 1 ;;
     esac
     tag="${WCP_VERSION:-}"
+    if [ "$tag" = "beta" ]; then
+        # GitHub lists releases newest first, betas (pre-releases) included
+        tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" |
+            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+    fi
     if [ -z "$tag" ]; then
         # /releases/latest redirects to /releases/tag/<tag>
         target="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
@@ -155,6 +172,74 @@ step_generate() {
     "$server_bin" "${args[@]}"
 }
 
+step_up() {
+    if [ "$MODE" = "docker" ]; then
+        local build=()
+        [ -f Dockerfile ] && build=(--build)
+        docker compose up -d "${build[@]}"
+        print_info "docker: wcp started"
+        return
+    fi
+    cp wcp-server.service /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now wcp-server
+    print_info "systemd: wcp-server enabled and started"
+}
+
+step_serve() {
+    if [ -z "$TAILNET_PORT" ]; then
+        print_info "serve: no --tailnet-port, skipping"
+        return
+    fi
+    tailscale serve --bg --https="$TAILNET_PORT" "http://$(local_addr)"
+    print_info "serve: https://$(tailnet_name):$TAILNET_PORT -> $(local_addr)"
+}
+
+step_verify() {
+    local url code
+    url="http://$(local_addr)/"
+    for _ in $(seq 1 10); do
+        code="$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)"
+        [ "$code" = "200" ] && break
+        sleep 1
+    done
+    if [ "$code" != "200" ]; then
+        print_error "verify: no answer at $url (last code: ${code:-none})"
+        exit 1
+    fi
+    print_info "verify: $url answers"
+    [ -n "$TAILNET_PORT" ] && check_url "https://$(tailnet_name):$TAILNET_PORT/"
+    [ -n "$PUBLIC_HOST" ] && check_url "https://$PUBLIC_HOST/"
+    return 0
+}
+
+
+# Helpers
+
+# local_addr is where the generated files tell wcp to listen, with an
+# empty host meaning this machine.
+local_addr() {
+    local addr
+    addr="$(grep -ho -- '-addr[", ]*[^" ]*' docker-compose.yml wcp-server.service \
+        2>/dev/null | head -1 | sed 's/^-addr[", ]*//')"
+    [ "${addr:0:1}" = ":" ] && addr="127.0.0.1$addr"
+    echo "${addr:-127.0.0.1:8081}"
+}
+
+tailnet_name() {
+    tailscale status --json | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -1
+}
+
+check_url() {
+    local code
+    code="$(curl -s -o /dev/null -w '%{http_code}' "$1" || true)"
+    if [ "$code" = "200" ]; then
+        print_info "verify: $1 answers"
+    else
+        print_warn "verify: $1 gave ${code:-no answer}"
+    fi
+}
+
 
 # Flag parsing
 
@@ -167,6 +252,9 @@ while [ $# -gt 0 ]; do
         --container) CONTAINER="$2"; shift 2 ;;
         --data-dir) DATA_DIR="$2"; shift 2 ;;
         --build) BUILD="1"; shift ;;
+        --beta) export WCP_VERSION="beta"; shift ;;
+        --tailnet-port) TAILNET_PORT="$2"; shift 2 ;;
+        --public-host) PUBLIC_HOST="$2"; shift 2 ;;
         --only) ONLY="$2"; shift 2 ;;
         --skip) SKIP="$2"; shift 2 ;;
         --start) START="$2"; shift 2 ;;
@@ -190,5 +278,8 @@ fi
 should_run "install-req"  && step_install_req
 should_run "fetch-server" && step_fetch_server
 should_run "generate"     && step_generate
+should_run "up"           && step_up
+should_run "serve"        && step_serve
+should_run "verify"       && step_verify
 
-print_info "done. See the printed next steps above to bring the server up."
+print_info "done. Add users with the wcp client, as printed above."

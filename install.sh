@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installs wcp (and the wcpc/wcpp/wcpv aliases) from a GitHub release —
 # Linux and macOS. Usage: curl -fsSL <raw-url>/install.sh | bash
-# Env overrides: WCP_VERSION (default: latest), WCP_INSTALL_DIR
+# Env overrides: WCP_VERSION (default: latest; beta for the newest beta),
+# WCP_INSTALL_DIR
 set -euo pipefail
 
 readonly REPO="dhavids/wcp"
@@ -14,11 +15,11 @@ install_dir="${WCP_INSTALL_DIR:-$HOME/.local/bin}"
 # Logging
 
 print_info() {
-    echo "[info] $1"
+    echo "[INFO] $1"
 }
 
 print_error() {
-    echo "[error] $1" >&2
+    echo "[ERROR] $1" >&2
 }
 
 
@@ -27,9 +28,10 @@ print_error() {
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --version) version="$2"; shift 2 ;;
+        --beta) version="beta"; shift ;;
         --dir) install_dir="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: install.sh [--version <tag>] [--dir <path>]"
+            echo "Usage: install.sh [--version <tag> | --beta] [--dir <path>]"
             exit 0
             ;;
         *) print_error "unknown argument: $1"; exit 1 ;;
@@ -60,6 +62,16 @@ step_detect_platform() {
 }
 
 step_resolve_tag() {
+    if [[ "$version" == "beta" ]]; then
+        # GitHub lists releases newest first, betas (pre-releases) included
+        tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" |
+            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+        if [[ -z "$tag" ]]; then
+            print_error "no published release found for $REPO"
+            exit 1
+        fi
+        return
+    fi
     if [[ "$version" != "latest" ]]; then
         tag="$version"
         return

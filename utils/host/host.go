@@ -266,7 +266,7 @@ func setRetentionFlagSet() (fs *flag.FlagSet, dataDir *string) {
 	return fs, dataDir
 }
 
-// runSetRetention backs `server --set-retention <duration>` — the
+// runSetRetention backs `server --set-retention <days>` — the
 // server-wide temp-index window behind `wcp admin retention`.
 func runSetRetention(args []string) int {
 	fs, dataDir := setRetentionFlagSet()
@@ -275,21 +275,21 @@ func runSetRetention(args []string) int {
 	}
 	if fs.NArg() != 1 {
 		fmt.Fprintln(
-			os.Stderr, "server --set-retention needs exactly one duration, e.g. 24h",
+			os.Stderr, "server --set-retention needs a number of days, e.g. 1 or 7d",
 		)
 		return 1
 	}
 
-	window, err := time.ParseDuration(fs.Arg(0))
+	window, err := parseRetention(fs.Arg(0))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "server: invalid duration:", err)
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	if err := writeRetention(*dataDir, window); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	fmt.Printf("retention window set to %s\n", window)
+	fmt.Printf("temp codes now last %s\n", dayWord(index.RetentionDays(window)))
 	return 0
 }
 

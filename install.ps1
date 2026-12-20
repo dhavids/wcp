@@ -2,6 +2,7 @@
 # Windows. Usage: irm <raw-url>/install.ps1 | iex
 param(
     [string]$Version = "latest",
+    [switch]$Beta,
     [string]$InstallDir = "$env:LOCALAPPDATA\wcp\bin"
 )
 
@@ -17,6 +18,14 @@ function Write-Info($msg) {
 }
 
 function Resolve-Tag {
+    if ($Beta) {
+        # GitHub lists releases newest first, betas (pre-releases) included
+        $list = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases?per_page=1"
+        if (-not $list) {
+            throw "no published release found for $Repo"
+        }
+        return @($list)[0].tag_name
+    }
     if ($Version -ne "latest") {
         return $Version
     }

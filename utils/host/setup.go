@@ -14,7 +14,10 @@ const (
 	setupComposePath = "./docker-compose.yml"
 	setupDockerfile  = "./Dockerfile"
 	defaultContainer = "wcp"
-	releaseImage     = "ghcr.io/dhavids/wcp-server"
+	// containerUser is the uid and gid the image runs as (see
+	// dockerfileTemplate), which must own a mounted data folder
+	containerUser = 1000
+	releaseImage  = "ghcr.io/dhavids/wcp-server"
 )
 
 // setupFlagSet builds `--setup`'s flags — shared with helpText.
@@ -24,7 +27,8 @@ func setupFlagSet() (
 ) {
 	fs = flag.NewFlagSet("server --setup", flag.ContinueOnError)
 	mode = fs.String("mode", "", "install mode: bare or docker (prompted if omitted)")
-	dataDir = fs.String("data-dir", defaultDataDir, "bare metal mode: data directory")
+	dataDir = fs.String("data-dir", defaultDataDir,
+		"data directory; in docker mode a host folder to mount, instead of a volume")
 	addr = fs.String("addr", ":8081", "address to listen on")
 	container = fs.String("container", defaultContainer, "docker mode: container name")
 	network = fs.String("network", "", "deployment style: tailscale, direct, or domain")
@@ -72,7 +76,14 @@ func runSetup(args []string) int {
 		if !*build && version != "dev" {
 			image = releaseImage + ":" + version
 		}
-		code = setupDocker(resolvedAddr, *container, image)
+		// A host folder only when asked for, so the sync can copy it
+		hostDir := ""
+		fs.Visit(func(fl *flag.Flag) {
+			if fl.Name == "data-dir" {
+				hostDir = *dataDir
+			}
+		})
+		code = setupDocker(resolvedAddr, *container, image, hostDir)
 	default:
 		fmt.Fprintf(
 			os.Stderr, "server: unknown install mode %q (want bare/docker)\n", chosen,
@@ -125,7 +136,19 @@ func setupBareMetal(dataDir, addr string) int {
 	return 0
 }
 
-func setupDocker(addr, container, image string) int {
+func setupDocker(addr, container, image, hostDir string) int {
+	if hostDir != "" {
+		if err := os.MkdirAll(hostDir, 0o700); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if os.Geteuid() == 0 {
+			if err := os.Chown(hostDir, containerUser, containerUser); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+	}
 	written := []string{setupComposePath}
 	if image == "" {
 		err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644)
@@ -135,7 +158,7 @@ func setupDocker(addr, container, image string) int {
 		}
 		written = append([]string{setupDockerfile}, written...)
 	}
-	compose := renderComposeFile(container, addr, image)
+	compose := renderComposeFile(container, addr, image, hostDir)
 	if err := os.WriteFile(setupComposePath, []byte(compose), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

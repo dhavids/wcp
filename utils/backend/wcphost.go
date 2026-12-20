@@ -11,6 +11,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,7 +20,16 @@ import (
 type WcpHostCheckRow struct {
 	Code       string    `json:"code"`
 	Filename   string    `json:"filename"`
+	Label      string    `json:"label"`
+	Size       int64     `json:"size"`
 	UploadedAt time.Time `json:"uploaded_at"`
+}
+
+// WcpHostDay is the server's day count and temp retention, as `wcp
+// check` reports them; zero from a server older than day codes.
+type WcpHostDay struct {
+	Today         int
+	RetentionDays int
 }
 
 // ErrNotFound means the server has no such code (or an empty buffer).
@@ -29,10 +39,12 @@ var ErrNotFound = errors.New("backend: not found on the wcp-host server")
 
 // UploadWcpHost posts data to host's wcp-host backend under mode
 // ("buffer"/"permanent"/"temp"/"web"), returning the assigned code.
+// label is the encrypted name or preview `wcp check` shows, or "".
 func UploadWcpHost(
-	ctx context.Context, host, user, token, mode, filename string, data io.Reader,
+	ctx context.Context, host, user, token, mode, filename, label string,
+	data io.Reader,
 ) (string, error) {
-	body, contentType, err := buildWcpHostUpload(user, mode, filename, data)
+	body, contentType, err := buildWcpHostUpload(user, mode, filename, label, data)
 	if err != nil {
 		return "", err
 	}
@@ -61,6 +73,12 @@ func UploadWcpHost(
 			"backend: upload too large for %s — a proxy in front of it may cap "+
 				"requests (Cloudflare: 100 MiB, about 75 MB once encrypted)", host,
 		)
+	}
+	// A proxy or tunnel in front answers for a server that is down
+	if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == 503 ||
+		resp.StatusCode == 504 || resp.StatusCode >= 520 && resp.StatusCode <= 530 {
+		return "", fmt.Errorf("backend: %w — the proxy in front of %s answered %d",
+			ErrUnreachable, host, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf(
@@ -149,7 +167,7 @@ func WcpHostUserExists(ctx context.Context, host, user, token string) (bool, err
 // mode is "default"/"all"/"range"; from/to are only sent for "range".
 func CheckWcpHost(
 	ctx context.Context, host, user, token, kind, mode string, from, to int,
-) ([]WcpHostCheckRow, error) {
+) ([]WcpHostCheckRow, WcpHostDay, error) {
 	url := fmt.Sprintf(
 		"%s/%s/check?kind=%s&mode=%s", strings.TrimSuffix(host, "/"), user, kind, mode,
 	)
@@ -157,26 +175,60 @@ func CheckWcpHost(
 		url += fmt.Sprintf("&from=%d&to=%d", from, to)
 	}
 
-	raw, err := getWcpHost(ctx, url, token)
+	raw, header, err := getWcpHostWithHeader(ctx, url, token)
 	if err != nil {
-		return nil, err
+		return nil, WcpHostDay{}, err
 	}
 	var rows []WcpHostCheckRow
 	if err := json.Unmarshal(raw, &rows); err != nil {
-		return nil, fmt.Errorf("backend: parsing check response: %w", err)
+		return nil, WcpHostDay{}, fmt.Errorf("backend: parsing check response: %w", err)
 	}
-	return rows, nil
+	day := WcpHostDay{}
+	day.Today, _ = strconv.Atoi(header.Get("Wcp-Day"))
+	day.RetentionDays, _ = strconv.Atoi(header.Get("Wcp-Retention-Days"))
+	return rows, day, nil
+}
+
+// DeleteWcpHost deletes user's entry under code on host; ErrNotFound
+// when there is none.
+func DeleteWcpHost(ctx context.Context, host, user, token, code string) error {
+	url := fmt.Sprintf("%s/%s/%s", strings.TrimSuffix(host, "/"), user, code)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, url, nil)
+	if err != nil {
+		return fmt.Errorf("backend: %w", err)
+	}
+	setToken(req, token)
+
+	resp, err := client(RetrieveMaxTime).Do(req)
+	if err != nil {
+		return requestError("wcp-host delete request", err)
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return ErrNotFound
+	case resp.StatusCode == http.StatusMethodNotAllowed:
+		return fmt.Errorf("backend: this server is older than wcp rm; update it first")
+	case resp.StatusCode >= 400:
+		return fmt.Errorf("backend: wcp-host delete failed (%d): %s",
+			resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return nil
 }
 
 // Helpers
 
 func buildWcpHostUpload(
-	user, mode, filename string, data io.Reader,
+	user, mode, filename, label string, data io.Reader,
 ) (*bytes.Buffer, string, error) {
 	buf := &bytes.Buffer{}
 	w := multipart.NewWriter(buf)
 
-	fields := map[string]string{"user": user, "mode": mode, "filename": filename}
+	fields := map[string]string{
+		"user": user, "mode": mode, "filename": filename, "label": label,
+	}
 	for field, value := range fields {
 		if err := w.WriteField(field, value); err != nil {
 			return nil, "", fmt.Errorf("backend: %w", err)
@@ -205,30 +257,38 @@ func setToken(req *http.Request, token string) {
 // getWcpHost GETs url and returns the raw body, failing on any
 // status 400 and above.
 func getWcpHost(ctx context.Context, url, token string) ([]byte, error) {
+	raw, _, err := getWcpHostWithHeader(ctx, url, token)
+	return raw, err
+}
+
+// getWcpHostWithHeader GETs url and returns the reply body and headers.
+func getWcpHostWithHeader(
+	ctx context.Context, url, token string,
+) ([]byte, http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("backend: %w", err)
+		return nil, nil, fmt.Errorf("backend: %w", err)
 	}
 	setToken(req, token)
 
-	resp, err := client(RetrieveMaxTime).Do(req)
+	resp, err := client(DownloadMaxTime).Do(req)
 	if err != nil {
-		return nil, requestError("wcp-host request", err)
+		return nil, nil, requestError("wcp-host request", err)
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("backend: reading wcp-host reply: %w", err)
+		return nil, nil, fmt.Errorf("backend: reading wcp-host reply: %w", err)
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrNotFound
+		return nil, nil, ErrNotFound
 	}
 	if resp.StatusCode >= 400 {
 		reply := strings.TrimSpace(string(raw))
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"backend: wcp-host request failed (%d): %s", resp.StatusCode, reply,
 		)
 	}
-	return raw, nil
+	return raw, resp.Header, nil
 }

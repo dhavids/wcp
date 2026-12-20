@@ -70,7 +70,8 @@ func TestUploadWcpHost(t *testing.T) {
 
 	reader := strings.NewReader("hello")
 	code, err := UploadWcpHost(
-		context.Background(), srv.URL, "alice", "tok", "permanent", "a.txt", reader,
+		context.Background(), srv.URL, "alice", "tok", "permanent", "a.txt", "",
+		reader,
 	)
 	if err != nil {
 		t.Fatalf("UploadWcpHost: %v", err)
@@ -140,7 +141,7 @@ func TestWcpHostUserExists(t *testing.T) {
 func TestCheckWcpHost(t *testing.T) {
 	srv := mockWcpHost(t)
 
-	rows, err := CheckWcpHost(
+	rows, _, err := CheckWcpHost(
 		context.Background(), srv.URL, "alice", "tok", "perm", "default", 0, 0,
 	)
 	if err != nil {
@@ -162,7 +163,7 @@ func TestCheckWcpHostParsesEmptyList(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	rows, err := CheckWcpHost(
+	rows, _, err := CheckWcpHost(
 		context.Background(), srv.URL, "alice", "tok", "temp", "all", 0, 0,
 	)
 	if err != nil {

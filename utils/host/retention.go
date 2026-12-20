@@ -4,13 +4,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// defaultRetention is the temp-index window used until `server
-// --set-retention` writes an override.
-const defaultRetention = 24 * time.Hour
+const (
+	// defaultRetention is the temp-index window used until `server
+	// --set-retention` writes an override.
+	defaultRetention = 24 * time.Hour
+
+	maxRetentionDays = 365
+)
 
 func retentionPath(dataDir string) string {
 	return filepath.Join(dataDir, "retention")
@@ -41,4 +46,32 @@ func writeRetention(dataDir string, window time.Duration) error {
 		return fmt.Errorf("server: writing retention: %w", err)
 	}
 	return nil
+}
+
+// parseRetention reads a retention given as days ("7" or "7d") or as a
+// duration ("36h"), rounded up to whole days.
+func parseRetention(text string) (time.Duration, error) {
+	text = strings.TrimSpace(strings.ToLower(text))
+	days, err := strconv.Atoi(strings.TrimSuffix(text, "d"))
+	if err != nil {
+		window, durErr := time.ParseDuration(text)
+		if durErr != nil {
+			return 0, fmt.Errorf("server: %q is not a number of days", text)
+		}
+		days = int((window + 24*time.Hour - 1) / (24 * time.Hour))
+	}
+	if days < 1 || days > maxRetentionDays {
+		return 0, fmt.Errorf(
+			"server: retention must be 1 to %d days", maxRetentionDays,
+		)
+	}
+	return time.Duration(days) * 24 * time.Hour, nil
+}
+
+// dayWord formats a count of days, e.g. "1 day" or "7 days".
+func dayWord(days int) string {
+	if days == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", days)
 }

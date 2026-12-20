@@ -17,7 +17,15 @@ Usage:
   wcp . <code|url>               retrieve; errors on a miss
   wcp <code|url> -o <file>       retrieve and save under a chosen name
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
-  wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
+  wcp check [temp|perm|<day>]    list your codes by day, and today's day
+  wcp rm [-y] <code>...          delete your own codes (asks first for p codes)
+  wcp share <code>               share one of your codes: a new s code and key
+  wcp queue [send|drop <n|all>]  uploads waiting for an unreachable server
+  wcp post <user> <file|text>    send to another user's inbox, sealed for them
+  wcp inbox [<n> | rm <n>...]    list, open or delete what others sent you
+  wcp hosts                      list the servers this device is signed in to
+  wcp switch <n|name|url>        use another of them (hotkeys follow)
+  wcp leave [n|name|url]         sign this device out of one
   wcp serve [--install|--uninstall] [--host <ip>] [--port N]
                                  host a server on this machine's tailnet IP,
                                  or on --host; --install starts it with the
@@ -42,6 +50,8 @@ Options:
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
   -c, --clipboard        upload the clipboard contents (takes no arguments)
+  -x, --to-clipboard <code>  put a code's text or image on the clipboard,
+                         saving nothing
       --copy             copy the code even when output is redirected
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
@@ -55,6 +65,7 @@ Options:
       --full             with -a, show the whole buffer, not head and tail
       --update           self-update to the latest release; from a repo
                          clone (./wcp --update), copies this build instead
+      --update --beta    self-update to the newest beta (a test build)
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
   -v, --version          print this build's version
   -z, --no-stored-key    ignore the stored key for this run

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	wcpcode "wcp/utils/code"
 	"wcp/utils/index"
 )
 
@@ -97,8 +98,8 @@ func TestUploadAndRetrieveTemp(t *testing.T) {
 
 	rec := doRequest(t, mux, uploadRequest("alice", "temp", "", "some text"))
 	code := rec.Body.String()
-	if code == "" || code[0] != 't' {
-		t.Fatalf("expected a T-prefixed code, got %q", code)
+	if _, _, ok := wcpcode.ParseDayCode(code); !ok {
+		t.Fatalf("expected a day code, got %q", code)
 	}
 
 	rec = doRequest(t, mux, httptest.NewRequest(http.MethodGet, "/alice/"+code, nil))
@@ -312,5 +313,28 @@ func TestQuotaCountsAcrossUploadModes(t *testing.T) {
 	rec = doRequest(t, mux, uploadRequest("alice", "permanent", "", "x"))
 	if rec.Code != http.StatusInsufficientStorage {
 		t.Fatalf("expected the second upload to be rejected, got %d", rec.Code)
+	}
+}
+
+func TestDeleteRemovesCode(t *testing.T) {
+	a := newTestAPI(t)
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	code := doRequest(t, mux, uploadRequest("alice", "permanent", "", "keep")).Body.String()
+	del := func(token string) int {
+		req := httptest.NewRequest(http.MethodDelete, "/alice/"+code, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return doAnonymous(t, mux, req).Code
+	}
+
+	if got := del("wrong"); got != http.StatusUnauthorized {
+		t.Fatalf("delete with a bad token: status %d", got)
+	}
+	if got := del(aliceToken); got != http.StatusOK {
+		t.Fatalf("delete: status %d", got)
+	}
+	if got := del(aliceToken); got != http.StatusNotFound {
+		t.Fatalf("second delete: status %d", got)
 	}
 }

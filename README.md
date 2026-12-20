@@ -112,12 +112,16 @@ straight away and names the first.
 
 | Code | What | Who can fetch it |
 |---|---|---|
-| `t1`, `t2`, … | temporary (24h), the default | you |
+| `1a`, `1b`, … | temporary (1 day), the default | you |
 | `p0`, `p1`, … | permanent (`-p`) | you |
 | `s` + 5 characters | a share (`-w`), 24h, with its own throwaway key | anyone with the code and key |
 | buffer | the clipboard slot (`wcpc` / `wcpp` / `wcpv`) | you |
 
-Others fetch your codes as `alice/t1`; a share as `alice/s4kq9z-<key>`.
+A temporary code is the server's day, counted from 1 on its first
+upload, then that day's uploads as letters: `1a` and `1b` on the first
+day, `20c` for the third upload on day 20, and `20aa` after `20z`.
+
+Others fetch your codes as `alice/1a`; a share as `alice/s4kq9z-<key>`.
 
 ### In a browser
 
@@ -140,7 +144,7 @@ On the server machine:
 wcp admin users                  # users with their storage use and cap
 wcp admin reset alice            # new token + join line; signs out all of alice's devices
 wcp admin quota alice 2gb        # storage cap (default 1 GiB)
-wcp admin retention 24h          # how long temp codes last
+wcp admin retention 7            # how many days temp codes last (default 1)
 ```
 
 `wcp add` and `wcp admin` find the server by themselves: a Docker
@@ -176,16 +180,39 @@ with `--host` so join lines use it.
 ## Common Commands
 
 ```
-wcp report.pdf                 # upload a file → alice/t1 (kept 24h)
+wcp report.pdf                 # upload a file → alice/1a (kept a day)
 wcp some words here            # upload text
 journalctl -n 50 | wcp         # upload a command's output
 wcp -p notes.md                # keep it permanently → alice/p0
 wcp -w photo.jpg               # share with anyone: a code with its own key, and a browser link
 
-wcp t1                         # fetch your own code (files go to Downloads, or ~/wcp)
+wcp 1a                         # fetch your own code (files go to Downloads, or ~/wcp)
 wcp alice/s4kq9z-<key>         # fetch a share someone sent you
-wcp check temp                 # list your codes (check perm for permanent ones)
+wcp check                      # list your codes by day, and today's day number
+wcp rm 3b p2                   # delete codes (asks first for permanent ones)
+wcp share 3b                   # share one of your codes: new s code and key, 24h
 ```
+
+To another user on the same server, sealed so only their devices can
+open it:
+
+```
+wcp post bob report.pdf        # into bob's inbox (bob runs wcp inbox once first)
+wcp inbox                      # what others sent you; wcp inbox 1 opens it
+```
+
+On more than one server:
+
+```
+wcp join <line>                # a second join line adds a server
+wcp hosts                      # list them; * is the one in use
+wcp switch cp-test             # use another (by number, name or URL)
+wcp leave 2                    # sign this device out of one
+```
+
+An upload that can't reach its server is queued and goes out by itself
+once the server answers (`wcp queue` lists them). Clipboard pushes
+(`wcpc`) are never queued.
 
 As a clipboard between machines:
 

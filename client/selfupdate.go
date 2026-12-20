@@ -3,12 +3,14 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -37,14 +39,23 @@ var aliasNames = []string{"wcpc", "wcpp", "wcpv"}
 // release, download the matching asset, verify it, and swap it in —
 // the same shape install.sh/install.ps1 use, just triggered from the
 // binary itself instead of a re-run of the install script.
-func selfUpdateFromRelease(installedReal string) int {
+func selfUpdateFromRelease(installedReal string, beta bool) int {
 	tag, err := latestReleaseTag()
+	if beta && os.Getenv(updateFromEnv) == "" {
+		tag, err = newestBetaTag()
+	}
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
 	if tag == version {
 		printInfo("already up to date (" + tag + "): " + installedReal)
+		return 0
+	}
+	// A beta is newer than the last release; a plain update keeps it
+	if compareVersions(version, tag) > 0 {
+		printInfo(fmt.Sprintf("This is %s, newer than the latest release %s. "+
+			"wcp --update --beta gets newer betas.", version, tag))
 		return 0
 	}
 
@@ -146,6 +157,88 @@ func latestReleaseTag() (string, error) {
 		return "", fmt.Errorf("checking for a release: no published release found")
 	}
 	return tag, nil
+}
+
+// newestBetaTag returns the newest published release, betas included,
+// from GitHub's release list.
+func newestBetaTag() (string, error) {
+	url := fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=30", updateRepo)
+	resp, err := (&http.Client{Timeout: releaseCheckTime}).Get(url)
+	if err != nil {
+		return "", fmt.Errorf("checking for a beta: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checking for a beta: GitHub answered %s", resp.Status)
+	}
+	var releases []struct {
+		Tag   string `json:"tag_name"`
+		Draft bool   `json:"draft"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+		return "", fmt.Errorf("checking for a beta: %w", err)
+	}
+
+	newest := ""
+	for _, r := range releases {
+		if !r.Draft && (newest == "" || compareVersions(r.Tag, newest) > 0) {
+			newest = r.Tag
+		}
+	}
+	if newest == "" {
+		return "", fmt.Errorf("checking for a beta: no published release found")
+	}
+	return newest, nil
+}
+
+// compareVersions orders tags like v0.1.2, v0.1.2-beta.3: by number,
+// then a beta before its release, then by beta number. "dev" is oldest.
+func compareVersions(a, b string) int {
+	parse := func(v string) (nums [3]int, beta int, ok bool) {
+		core, suffix, hasSuffix := strings.Cut(strings.TrimPrefix(v, "v"), "-")
+		parts := strings.Split(core, ".")
+		if len(parts) != 3 {
+			return nums, 0, false
+		}
+		for i, p := range parts {
+			if nums[i], ok = atoiOK(p); !ok {
+				return nums, 0, false
+			}
+		}
+		beta = 1 << 30
+		if hasSuffix {
+			beta, _ = atoiOK(strings.TrimPrefix(suffix, "beta."))
+		}
+		return nums, beta, true
+	}
+	na, ba, okA := parse(a)
+	nb, bb, okB := parse(b)
+	switch {
+	case !okA || !okB:
+		return boolCompare(okA, okB)
+	case na != nb:
+		for i := range na {
+			if na[i] != nb[i] {
+				return boolCompare(na[i] > nb[i], na[i] < nb[i])
+			}
+		}
+	}
+	return boolCompare(ba > bb, ba < bb)
+}
+
+func boolCompare(greater, less bool) int {
+	switch {
+	case greater && !less:
+		return 1
+	case less && !greater:
+		return -1
+	}
+	return 0
+}
+
+func atoiOK(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil
 }
 
 // testReleaseTag reads the tag a test release folder names.

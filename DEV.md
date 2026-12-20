@@ -96,7 +96,7 @@ sudo "$(command -v wcp)" add <name> --host <url>   # prints a join line
 sudo "$(command -v wcp)" admin users
 sudo "$(command -v wcp)" admin reset <name>        # lost device: new token + join line
 sudo "$(command -v wcp)" admin quota <name> 2gb
-sudo "$(command -v wcp)" admin retention 24h
+sudo "$(command -v wcp)" admin retention 7
 ```
 
 (Docker installs don't need sudo if your user can run `docker`.)
@@ -134,6 +134,27 @@ sudo bash server/wcp/deploy.sh --host-ip <this box's tailscale ip> -d <domain>
 - Needs that repo's shared tunnel already brought up
   (`derp/setup.sh --prepare`) — `deploy.sh` reuses its
   `cloudflared`/DNS tooling rather than its own copy.
+
+### A box with its own tunnel
+
+A box set up with the `server` repo's `srv/setup.sh` runs its own
+tunnel, so wcp stays on `127.0.0.1` and everything runs on that box:
+
+```
+sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
+    --data-dir /srv/wcp-data --tailnet-port 8443 --public-host wcp.example.com
+sudo bash deploy.sh --local --host wcp.example.com
+```
+
+- `--data-dir` mounts a plain folder instead of a Docker volume, so a
+  backup can copy it. Setup gives it to the image's user (uid 1000).
+- `--tailnet-port` serves wcp to the tailnet with Tailscale Serve, which
+  skips the tunnel's 100 MB request cap. Port 443 stays free for the
+  box's own front page.
+- `deploy.sh --local` writes the ingress fragment for `127.0.0.1:8081`,
+  routes DNS to this box's tunnel and reloads it.
+- `setup.sh`'s `verify` step checks the local address, the tailnet name
+  and the public name.
 
 ## 5. Cutting a release
 
@@ -197,6 +218,33 @@ WCP_UPDATE_FROM=http://<host>:<port> wcp --update
 
 Install the older build into its own folder first and put it at the
 front of `PATH`, so the real install is left alone.
+
+### Betas: testing a build without promoting
+
+A beta is a pre-release tagged on `dev`; `main` is left alone:
+
+```
+./promote.sh --beta            # preview the next beta tag (v0.1.2-beta.1, …)
+./promote.sh --beta --push     # vet, test, docs check, tag dev's tip, push the tag
+```
+
+- The tag is the next patch release with `-beta.N`, counting up from the
+  betas already tagged for it.
+- The release workflow marks it a pre-release and tags the image
+  `:<tag>` and `:beta`, never `:latest`.
+- Plain installs and `wcp --update` use GitHub's latest release, which
+  skips pre-releases, so only machines that ask get a beta:
+
+```
+wcp --update --beta                       # newest release, betas included
+curl -fsSL <raw-url>/install.sh | bash -s -- --beta
+irm <raw-url>/install.ps1 -OutFile i.ps1; ./i.ps1 -Beta
+bash setup.sh --beta ...                  # server binary and image
+```
+
+- A beta counts as newer than the release before it, so a plain
+  `wcp --update` keeps it; once the real release is out, a plain update
+  moves to it.
 
 ## 6. Final check
 
@@ -319,8 +367,8 @@ server --list-users
   -data-dir string
     	data directory (indexes + blobs) (default "/var/lib/wcp")
 
-server --set-retention <duration>
-    set the server-wide temp-index retention window
+server --set-retention <days>
+    set how many days temp codes last, e.g. 1 or 7d
   -data-dir string
     	data directory (indexes + blobs) (default "/var/lib/wcp")
 
@@ -338,7 +386,7 @@ server --setup
   -container string
     	docker mode: container name (default "wcp")
   -data-dir string
-    	bare metal mode: data directory (default "/var/lib/wcp")
+    	data directory; in docker mode a host folder to mount, instead of a volume (default "/var/lib/wcp")
   -host-ip string
     	network direct: this box's public IP
   -mode string

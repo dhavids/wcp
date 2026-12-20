@@ -16,6 +16,7 @@ import (
 // Entry is one upload's metadata.
 type Entry struct {
 	Filename   string    `json:"filename"`
+	Label      string    `json:"label,omitempty"`
 	BlobRef    string    `json:"blob_ref"`
 	UploadedAt time.Time `json:"uploaded_at"`
 	Size       int64     `json:"size"`

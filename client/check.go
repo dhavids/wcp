@@ -5,27 +5,30 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"wcp/utils/backend"
+	"wcp/utils/code"
 	"wcp/utils/config"
 )
 
-// runCheck handles `wcp check temp|perm [all|range <from>-<to>]` —
-// lists a wcp-host index entry per line: code, name (or "text" for a
-// text upload), and its upload time.
+// checkUsage is check's usage line.
+const checkUsage = "usage: wcp check [temp|perm|<day>] [all|range <a>-<b>]"
+
+// runCheck handles `wcp check [temp|perm|<day>] [all|range <a>-<b>]` —
+// lists wcp-host entries, temp codes grouped by day, then the server's
+// day count. Plain `wcp check` lists every temp and permanent entry.
 func runCheck(args []string) int {
-	if len(args) == 0 {
-		printError("check needs a kind: wcp check temp|perm [all|range <from>-<to>]")
-		return 1
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Println(checkUsage)
+		return 0
 	}
 
-	kind, ok := checkKind(args[0])
-	if !ok {
-		printError(fmt.Sprintf("check's kind must be 'temp' or 'perm', got %q", args[0]))
+	kinds, day, rest, err := checkTarget(args)
+	if err != nil {
+		printError(err.Error())
 		return 1
 	}
-	rest := args[1:]
-
 	mode, from, to, err := checkMode(rest)
 	if err != nil {
 		printError(err.Error())
@@ -46,38 +49,74 @@ func runCheck(args []string) int {
 		printError(err.Error())
 		return 1
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
-	defer cancel()
-	rows, err := backend.CheckWcpHost(ctx, host, user, token, kind, mode, from, to)
+	key, err := config.ReadStoredKey()
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
 
-	printCheckRows(rows)
+	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
+	defer cancel()
+	var info backend.WcpHostDay
+	for _, kind := range kinds {
+		rows, got, err := backend.CheckWcpHost(ctx, host, user, token, kind, mode, from, to)
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		info = got
+		if kind == "perm" {
+			printPermRows(rows, key, len(kinds) > 1)
+		} else {
+			printTempRows(rows, key, day, info.Today)
+		}
+	}
+
+	// Day numbers are per server, so name it on a device with several
+	where := ""
+	if signedInToSeveral() {
+		where = " on " + activeServerName()
+	}
+	switch {
+	case info.Today > 0:
+		fmt.Printf("\ntoday is day %d%s · temp codes last %s\n",
+			info.Today, where, dayCount(info.RetentionDays))
+	case where != "":
+		fmt.Printf("\nlisted%s\n", where)
+	}
 	return 0
 }
 
 // Helpers
 
-func checkKind(arg string) (kind string, ok bool) {
-	switch arg {
-	case "temp":
-		return "temp", true
-	case "perm", "permanent":
-		return "perm", true
-	default:
-		return "", false
+// checkTarget reads check's optional first argument: temp, perm or a
+// day number; none means every kind.
+func checkTarget(args []string) (kinds []string, day int, rest []string, err error) {
+	if len(args) == 0 {
+		return []string{"temp", "perm"}, 0, nil, nil
 	}
+	switch args[0] {
+	case "all", "range":
+		return []string{"temp", "perm"}, 0, args, nil
+	case "temp":
+		return []string{"temp"}, 0, args[1:], nil
+	case "perm", "permanent":
+		return []string{"perm"}, 0, args[1:], nil
+	}
+	day, convErr := strconv.Atoi(args[0])
+	if convErr != nil || day < 1 {
+		return nil, 0, nil, fmt.Errorf(
+			"check wants temp, perm or a day number, got %q (%s)", args[0], checkUsage,
+		)
+	}
+	return []string{"temp"}, day, args[1:], nil
 }
 
-// checkMode parses the optional "all" / "range <from>-<to>" argument
-// pair that follows check's kind — bare (no argument) means the
-// server's own condensed default view.
+// checkMode parses the optional "all" / "range <a>-<b>" argument that
+// follows check's target; none means all.
 func checkMode(rest []string) (mode string, from, to int, err error) {
 	if len(rest) == 0 {
-		return "default", 0, 0, nil
+		return "all", 0, 0, nil
 	}
 
 	switch rest[0] {
@@ -89,7 +128,7 @@ func checkMode(rest []string) (mode string, from, to int, err error) {
 	case "range":
 		if len(rest) != 2 {
 			return "", 0, 0, fmt.Errorf(
-				"check range needs one <from>-<to> argument, e.g. 2-10",
+				"check range needs one <a>-<b> argument, e.g. 2-10",
 			)
 		}
 		from, to, err := parseRange(rest[1])
@@ -107,7 +146,7 @@ func checkMode(rest []string) (mode string, from, to int, err error) {
 func parseRange(arg string) (from, to int, err error) {
 	parts := strings.SplitN(arg, "-", 2)
 	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf("check range wants <from>-<to>, e.g. 2-10")
+		return 0, 0, fmt.Errorf("check range wants <a>-<b>, e.g. 2-10")
 	}
 	from, err1 := strconv.Atoi(parts[0])
 	to, err2 := strconv.Atoi(parts[1])
@@ -117,20 +156,83 @@ func parseRange(arg string) (from, to int, err error) {
 	return from, to, nil
 }
 
-// printCheckRows prints one line per entry — code, name (or "text"
-// for a text upload), and its upload time.
-func printCheckRows(rows []backend.WcpHostCheckRow) {
+// printTempRows prints temp entries under a heading per day — only
+// onlyDay's when it is set — with older t codes first under their own.
+func printTempRows(
+	rows []backend.WcpHostCheckRow, key string, onlyDay, today int,
+) {
+	heading, shown := "", 0
+	for _, row := range rows {
+		day, _, ok := code.ParseDayCode(row.Code)
+		if onlyDay > 0 && day != onlyDay {
+			continue
+		}
+		next := "older codes"
+		if ok {
+			next = dayHeading(day, today)
+		}
+		if next != heading {
+			heading = next
+			fmt.Println(heading)
+		}
+		when := row.UploadedAt.Local().Format("15:04")
+		if !ok {
+			when = row.UploadedAt.Local().Format("2006-01-02 15:04")
+		}
+		printRow(row, key, when)
+		shown++
+	}
+	if shown == 0 && onlyDay > 0 {
+		printInfo(fmt.Sprintf("no temp codes on day %d", onlyDay))
+	} else if shown == 0 {
+		printInfo("no temp codes")
+	}
+}
+
+// printPermRows prints permanent entries, under a heading when other
+// kinds are listed too.
+func printPermRows(rows []backend.WcpHostCheckRow, key string, headed bool) {
 	if len(rows) == 0 {
-		printInfo("nothing to show")
+		if !headed {
+			printInfo("no permanent codes")
+		}
 		return
 	}
-	for _, row := range rows {
-		name := row.Filename
-		if name == "" {
-			name = "text"
-		}
-		fmt.Printf(
-			"%s\t%s\t%s\n", row.Code, name, row.UploadedAt.Format("2006-01-02 15:04:05"),
-		)
+	if headed {
+		fmt.Println("permanent")
 	}
+	for _, row := range rows {
+		printRow(row, key, row.UploadedAt.Local().Format("2006-01-02 15:04"))
+	}
+}
+
+// printRow prints one entry: code, name in a fixed-width column, size
+// and when it was uploaded.
+func printRow(row backend.WcpHostCheckRow, key, when string) {
+	name, size := openLabel(row, key)
+	fmt.Printf("  %-6s %s  %7s  %s\n", row.Code, fitName(name), humanSize(int(size)), when)
+}
+
+// dayHeading names a day: its number and date, marking today and
+// yesterday. Without the server's day count it names the number only.
+func dayHeading(day, today int) string {
+	if today == 0 {
+		return fmt.Sprintf("day %d", day)
+	}
+	date := time.Now().UTC().AddDate(0, 0, day-today).Format("Mon 2 Jan")
+	switch day {
+	case today:
+		return fmt.Sprintf("day %d · today", day)
+	case today - 1:
+		return fmt.Sprintf("day %d · yesterday, %s", day, date)
+	}
+	return fmt.Sprintf("day %d · %s", day, date)
+}
+
+// dayCount formats a count of days, e.g. "1 day" or "7 days".
+func dayCount(days int) string {
+	if days == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", days)
 }

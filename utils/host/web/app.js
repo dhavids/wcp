@@ -8,6 +8,7 @@
   const encoder = new TextEncoder();
   const NAME_PREFIX = encoder.encode("wcp-name:");
   const MAX_UPLOAD = 100 * 1024 * 1024;
+  const PREVIEW_LEN = 25;
 
   // The user whose page this is, and their login, held in memory only
   // while unlocked
@@ -368,26 +369,155 @@
     }
   }
 
-  function fill(body, rows) {
+  async function fill(body, rows) {
     body.replaceChildren();
     if (!rows.length) {
       const empty = el("td", { className: "when", textContent: "Nothing here." });
       body.append(el("tr", {}, [empty]));
       return;
     }
+    const sealed = [];
     for (const row of rows) {
       const when = row.uploaded_at ? new Date(row.uploaded_at).toLocaleString() : "";
+      const file = el("td", { className: "file", textContent: plainName(row) });
       const openButton = el("button", { type: "button", className: "small",
         textContent: "Open" });
-      openButton.onclick = () =>
-        openEntry(row.code, row.code === "buffer" ? "" : row.filename);
+      openButton.onclick = () => openEntry(row.code, row.name || "");
+      const deleteButton = el("button", { type: "button", className: "small",
+        textContent: "Delete" });
+      deleteButton.onclick = () => removeEntry(row.code);
+      const buttons = [openButton, " ", deleteButton];
+      if (row.code !== "buffer") {
+        const shareButton = el("button", { type: "button", className: "small",
+          textContent: "Share" });
+        shareButton.onclick = () => shareEntry(row.code);
+        buttons.push(" ", shareButton);
+      }
       body.append(el("tr", {}, [
         el("td", { className: "code", textContent: row.code }),
-        el("td", { className: "file", textContent: row.filename }),
+        file,
         el("td", { className: "when", textContent: when }),
-        el("td", {}, [openButton]),
+        el("td", {}, buttons),
       ]));
+      if (row.label) sealed.push([row, file]);
     }
+
+    // Each label takes a key derivation, so they open one at a time
+    for (const [row, file] of sealed) {
+      await pause();
+      const label = openLabel(row.label);
+      if (!label) {
+        file.textContent = "(another key)";
+        continue;
+      }
+      row.name = label.kind === "name" ? label.value : "";
+      file.textContent = label.kind === "name" ? label.value :
+        label.kind === "text" ? "\u201c" + label.value + "\u201d" : "data";
+    }
+  }
+
+  // shareEntry uploads one of the user's entries again as a share under
+  // a new one-time key and shows its link
+  async function shareEntry(code) {
+    fail("list-error", "");
+    const base = "/" + encodeURIComponent(pageUser);
+    try {
+      const resp = await request(base + "/" + code);
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const plain = unseal(new Uint8Array(await resp.arrayBuffer()), login.key);
+
+      const head = new TextDecoder().decode(plain.subarray(0, 300));
+      const newline = head.indexOf("\n");
+      let label;
+      if (head.startsWith("wcp-name:") && newline > 0) {
+        const nameBytes = encoder.encode(head.slice(0, newline + 1)).length;
+        label = sealLabel("name", plain.length - nameBytes, head.slice(9, newline));
+      } else {
+        label = sealLabel("text", plain.length, preview(new TextDecoder().decode(plain)));
+      }
+
+      const key = randomKey(12);
+      const form = new FormData();
+      form.append("user", pageUser);
+      form.append("mode", "web");
+      form.append("filename", "");
+      form.append("label", label);
+      form.append("data", new Blob([WcpCrypto.encrypt(plain, key)]), "upload");
+      const up = await request("/upload", { method: "POST", body: form });
+      if (!up.ok) throw new Error(await errorText(up));
+      const share = (await up.text()).trim();
+
+      const link = location.origin + base + "/" + share + "#" + key;
+      try { await navigator.clipboard.writeText(link); } catch (err) { /* shown below */ }
+      prompt("Share link for " + code + " (copied; anyone with it can open it for 24h):",
+        link);
+    } catch (err) {
+      fail("list-error", err.message);
+    }
+  }
+
+  // randomKey returns n letters and digits from the browser's secure random source
+  function randomKey(n) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const out = [];
+    const byte = new Uint8Array(1);
+    while (out.length < n) {
+      crypto.getRandomValues(byte);
+      if (byte[0] < 248) out.push(alphabet[byte[0] % 62]);
+    }
+    return out.join("");
+  }
+
+  // removeEntry deletes one of the user's entries after asking
+  async function removeEntry(code) {
+    const what = code === "buffer" ? "your buffer" : code;
+    const warning = code.startsWith("p") ? " It is permanent: this is for good." : "";
+    if (!confirm("Delete " + what + "?" + warning)) return;
+    fail("list-error", "");
+    try {
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code,
+        { method: "DELETE" });
+      if (!resp.ok && resp.status !== 404) throw new Error(await errorText(resp));
+    } catch (err) {
+      fail("list-error", err.message);
+      return;
+    }
+    $("viewer").hidden = true;
+    refresh();
+  }
+
+  // plainName is what a row shows before, or without, its label
+  function plainName(row) {
+    if (row.label) return "…";
+    if (["", "paste.txt", "stdin.txt"].includes(row.filename)) return "text";
+    if (row.code !== "buffer") row.name = row.filename;
+    return row.filename;
+  }
+
+  // openLabel decrypts an upload's label into its kind, size and value
+  function openLabel(sealed) {
+    let plain;
+    try {
+      plain = new TextDecoder().decode(WcpCrypto.decrypt(sealed, login.key));
+    } catch (err) {
+      return null;
+    }
+    const first = plain.indexOf(":"), second = plain.indexOf(":", first + 1);
+    if (first < 0 || second < 0) return null;
+    return { kind: plain.slice(0, first), size: Number(plain.slice(first + 1, second)),
+      value: plain.slice(second + 1) };
+  }
+
+  // sealLabel encrypts what a listing shows for an upload: a file's
+  // name, or the start of a text on one line
+  function sealLabel(kind, size, value) {
+    return WcpCrypto.encrypt(encoder.encode(kind + ":" + size + ":" + value), login.key);
+  }
+
+  function preview(text) {
+    const runes = Array.from(text.trim().split(/\s+/).join(" "));
+    return runes.length <= PREVIEW_LEN ? runes.join("") :
+      runes.slice(0, PREVIEW_LEN).join("") + "\u2026";
   }
 
   async function openEntry(code, filename) {
@@ -434,7 +564,7 @@
       return;
     }
 
-    let plain, filename;
+    let plain, label;
     if (file) {
       if (file.size > MAX_UPLOAD) {
         fail("upload-error", "That file is over " + humanSize(MAX_UPLOAD) +
@@ -447,10 +577,10 @@
       plain = new Uint8Array(head.length + bytes.length);
       plain.set(head);
       plain.set(bytes, head.length);
-      filename = file.name;
+      label = sealLabel("name", bytes.length, file.name);
     } else {
       plain = encoder.encode(text);
-      filename = "paste.txt";
+      label = sealLabel("text", plain.length, preview(text));
     }
 
     status.textContent = "Encrypting…";
@@ -458,7 +588,8 @@
     const form = new FormData();
     form.append("user", pageUser);
     form.append("mode", mode);
-    form.append("filename", filename);
+    form.append("filename", "");
+    form.append("label", label);
     form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
 
     status.textContent = "Uploading…";

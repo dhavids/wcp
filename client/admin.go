@@ -28,7 +28,7 @@ const (
   reset <user>               new token and a join line; signs out every
                              device and browser of that user
   quota <user> <size>        change a user's storage cap, e.g. 2gb
-  retention <duration>       change how long temp codes last, e.g. 24h
+  retention <days>           change how many days temp codes last, e.g. 7
   log [n] [-f]               the server's last 20 (or n) requests; -f
                              keeps printing new ones
 `

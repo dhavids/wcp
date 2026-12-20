@@ -42,8 +42,8 @@ func (s *Store) Quota(user string) (int64, error) {
 	return data.MaxBytes, nil
 }
 
-// TotalUsage sums the size of every live entry across all four
-// stores — the figure a quota check compares against. Calling
+// TotalUsage sums the size of every live entry across the stores and
+// the inbox — the figure a quota check compares against. Calling
 // PermanentList/TempList/WebList here also runs their own lazy
 // eviction, so usage can't overcount something that has already
 // aged out but hasn't been touched since.
@@ -84,5 +84,12 @@ func (s *Store) TotalUsage(
 		total += e.Entry.Size
 	}
 
+	inbox, err := s.InboxList(user, now)
+	if err != nil {
+		return 0, err
+	}
+	for _, item := range inbox {
+		total += item.Size
+	}
 	return total, nil
 }

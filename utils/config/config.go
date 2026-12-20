@@ -68,6 +68,12 @@ func DownloadPathPath() string {
 	return filepath.Join(xdgConfigHome(), "wcp", "download-path")
 }
 
+// QueueDir returns the folder holding uploads waiting for their server,
+// honoring $XDG_CACHE_HOME.
+func QueueDir() string {
+	return filepath.Join(xdgCacheHome(), "wcp", "queue")
+}
+
 // HostPath returns the stored wcp-host endpoint file path, honoring
 // $XDG_CONFIG_HOME.
 func HostPath() string {

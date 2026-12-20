@@ -34,7 +34,7 @@ var subcommands = []subcommand{
 		func() *flag.FlagSet { fs, _ := addUserFlagSet(); return fs },
 	},
 	{
-		"--set-retention <duration>", "set the server-wide temp-index retention window",
+		"--set-retention <days>", "set how many days temp codes last, e.g. 1 or 7d",
 		func() *flag.FlagSet { fs, _ := setRetentionFlagSet(); return fs },
 	},
 	{

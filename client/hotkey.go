@@ -437,12 +437,16 @@ func hotkeyStoppedPath() string {
 	return filepath.Join(hotkeyStateDir(), "hotkey.stopped")
 }
 
-// startDaemonBackground launches exePath --hotkey-daemon detached from
+// startDaemonBackground launches the daemon from exePath detached from
 // this process, recording its pid so stopRunningDaemon can find it
-// later. No OS-specific code needed — os/exec and os.Process.Kill
-// already do the right thing on both Windows and Linux.
+// later. On Windows it runs from the windowless copy, so it opens no
+// terminal and outlives the one it was started from.
 func startDaemonBackground(exePath string) error {
-	cmd := exec.Command(exePath, "--hotkey-daemon")
+	exe, err := daemonExe(exePath)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, "--hotkey-daemon")
 	if err := cmd.Start(); err != nil {
 		return err
 	}

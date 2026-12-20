@@ -16,7 +16,7 @@ import (
 // installed binary itself — the normal end-user case, with no repo
 // in sight — it self-updates from the latest GitHub release instead,
 // the same shape install.sh/install.ps1 use.
-func doUpdate() int {
+func doUpdate(beta bool) int {
 	srcPath, err := resolvedExecutable()
 	if err != nil {
 		printError(err.Error())
@@ -38,7 +38,7 @@ func doUpdate() int {
 	os.Remove(installedReal + ".old")
 
 	if installedReal == srcPath {
-		return selfUpdateFromRelease(installedReal)
+		return selfUpdateFromRelease(installedReal, beta)
 	}
 
 	same, err := filesEqual(srcPath, installedReal)

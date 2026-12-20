@@ -63,6 +63,12 @@ func unitPath() (string, error) {
 	return filepath.Join(dir, unitName), nil
 }
 
+// daemonExe is the binary the daemon runs from; only Windows needs a
+// separate copy.
+func daemonExe(exePath string) (string, error) {
+	return exePath, nil
+}
+
 func installAutostart(execPath string) error {
 	dir, err := systemdUserDir()
 	if err != nil {

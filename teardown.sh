@@ -64,8 +64,15 @@ step_stop_docker() {
         down+=(-v)
     fi
     if [ -f "$SCRIPT_DIR/docker-compose.yml" ]; then
+        # A host data folder, when setup mounted one instead of a volume
+        local host_dir
+        host_dir="$(sed -n 's#^ *- \(/[^:]*\):/data$#\1#p' "$SCRIPT_DIR/docker-compose.yml")"
         docker compose -f "$SCRIPT_DIR/docker-compose.yml" "${down[@]}"
         print_info "stopped and removed the $CONTAINER container"
+        if [ -n "$PURGE_DATA" ] && [ -n "$host_dir" ]; then
+            rm -rf "$host_dir"
+            print_info "removed the data folder $host_dir"
+        fi
     elif docker inspect "$CONTAINER" &> /dev/null; then
         docker rm -f "$CONTAINER"
         print_info "removed container $CONTAINER"

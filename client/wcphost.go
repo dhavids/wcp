@@ -272,19 +272,22 @@ func fetchWcpHostCode(
 		return true, 1
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
+	ctx, cancel := context.WithTimeout(context.Background(), backend.DownloadMaxTime)
 	defer cancel()
 	body, err := backend.RetrieveWcpHost(ctx, host, user, tokenFor(user), bareCode)
 	if missOK && errors.Is(err, backend.ErrNotFound) {
 		return false, 0
 	}
 	if errors.Is(err, backend.ErrNotFound) {
-		printError(fmt.Sprintf("no such code '%s/%s'", user, bareCode))
+		printMiss(fmt.Sprintf("%q", user+"/"+bareCode))
 		return true, 1
 	}
 	if err != nil {
 		printError(err.Error())
 		return true, 1
+	}
+	if f.Host == "" && config.ServerTagDue() {
+		printInfo("from " + activeServerName())
 	}
 
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/" + bareCode
@@ -309,7 +312,13 @@ func retrieveWcpHostBuffer(f *Flags, sink outputSink) int {
 	defer cancel()
 	body, err := backend.RetrieveWcpHostBuffer(ctx, host, user, token)
 	if err != nil {
-		printError(fmt.Sprintf("%s's buffer is empty or unreachable", user))
+		if !signedInToSeveral() {
+			printError("The buffer is empty, or the server can't be reached.")
+			return 1
+		}
+		printError(fmt.Sprintf("The buffer on %s is empty, or it can't be reached. "+
+			"Is this the right server?", activeServerName()))
+		runHosts(nil)
 		return 1
 	}
 

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -43,7 +42,7 @@ var macPNG = regexp.MustCompile(`«data PNGf([0-9A-Fa-f]+)»`)
 func PasteImage() ([]byte, error) {
 	switch {
 	case runtime.GOOS == "windows":
-		out, err := exec.Command("powershell", "-NoProfile", "-STA", "-Command",
+		out, err := command("powershell", "-NoProfile", "-STA", "-Command",
 			winPasteImage).Output()
 		if err != nil {
 			return nil, err
@@ -54,7 +53,7 @@ func PasteImage() ([]byte, error) {
 		}
 		return base64.StdEncoding.DecodeString(text)
 	case runtime.GOOS == "darwin":
-		out, err := exec.Command("osascript", "-e",
+		out, err := command("osascript", "-e",
 			"get the clipboard as «class PNGf»").Output()
 		match := macPNG.FindSubmatch(out)
 		if err != nil || match == nil {
@@ -75,17 +74,17 @@ func PasteImage() ([]byte, error) {
 func CopyImage(png []byte) error {
 	switch {
 	case runtime.GOOS == "windows":
-		cmd := exec.Command("powershell", "-NoProfile", "-STA", "-Command", winCopyImage)
+		cmd := command("powershell", "-NoProfile", "-STA", "-Command", winCopyImage)
 		cmd.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString(png))
 		return cmd.Run()
 	case runtime.GOOS == "darwin":
 		return copyImageMac(png)
 	case hasDisplay("WAYLAND_DISPLAY") && hasTool("wl-copy"):
-		cmd := exec.Command("wl-copy", "--type", pngType)
+		cmd := command("wl-copy", "--type", pngType)
 		cmd.Stdin = bytes.NewReader(png)
 		return cmd.Run()
 	case hasDisplay("DISPLAY") && hasTool("xclip"):
-		cmd := exec.Command("xclip", "-selection", "clipboard", "-t", pngType, "-i")
+		cmd := command("xclip", "-selection", "clipboard", "-t", pngType, "-i")
 		cmd.Stdin = bytes.NewReader(png)
 		return cmd.Run()
 	}
@@ -97,11 +96,11 @@ func CopyImage(png []byte) error {
 // pasteTyped reads the image/png entry when the clipboard's type list,
 // from listArgs, offers one.
 func pasteTyped(tool string, listArgs, readArgs []string) ([]byte, error) {
-	types, err := exec.Command(tool, listArgs...).Output()
+	types, err := command(tool, listArgs...).Output()
 	if err != nil || !strings.Contains(string(types), pngType) {
 		return nil, nil
 	}
-	return exec.Command(tool, readArgs...).Output()
+	return command(tool, readArgs...).Output()
 }
 
 // copyImageMac hands AppleScript the image through a temporary file,
@@ -124,6 +123,6 @@ func copyImageMac(png []byte) error {
 	if strings.ContainsAny(path, `"\`) {
 		return errors.New("clipboard: temporary path can't be passed to osascript")
 	}
-	return exec.Command("osascript", "-e",
+	return command("osascript", "-e",
 		`set the clipboard to (read (POSIX file "`+path+`") as «class PNGf»)`).Run()
 }
