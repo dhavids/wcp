@@ -15,7 +15,6 @@ source "$SCRIPT_DIR/utils/sh/guard.sh"
 
 MODE=""
 NETWORK=""
-HOST_IP=""
 ADDR=""
 CONTAINER=""
 DATA_DIR=""
@@ -37,9 +36,8 @@ Required:
   --mode MODE          bare or docker (passed through to server --setup)
 
 Optional:
-  --network STYLE      tailscale, direct, or domain (passed to server
+  --network STYLE      tailscale or domain (passed to server
                        --setup, see its --help for what each needs)
-  --host-ip IP         network direct: this box's public IP
   --addr ADDR          Listen address override (passed to server --setup)
   --container NAME     Docker mode: container name
   --data-dir DIR       Bare metal mode: data directory
@@ -164,7 +162,6 @@ step_generate() {
     local args=(--setup)
     [ -n "$MODE" ] && args+=(-mode "$MODE")
     [ -n "$NETWORK" ] && args+=(-network "$NETWORK")
-    [ -n "$HOST_IP" ] && args+=(-host-ip "$HOST_IP")
     [ -n "$ADDR" ] && args+=(-addr "$ADDR")
     [ -n "$CONTAINER" ] && args+=(-container "$CONTAINER")
     [ -n "$DATA_DIR" ] && args+=(-data-dir "$DATA_DIR")
@@ -247,7 +244,6 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --mode) MODE="$2"; shift 2 ;;
         --network) NETWORK="$2"; shift 2 ;;
-        --host-ip) HOST_IP="$2"; shift 2 ;;
         --addr) ADDR="$2"; shift 2 ;;
         --container) CONTAINER="$2"; shift 2 ;;
         --data-dir) DATA_DIR="$2"; shift 2 ;;

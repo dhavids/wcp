@@ -43,7 +43,7 @@ var subcommands = []subcommand{
 	},
 	{
 		"--setup", "generate bare metal or Docker install files",
-		func() *flag.FlagSet { fs, _, _, _, _, _, _, _ := setupFlagSet(); return fs },
+		func() *flag.FlagSet { fs, _, _, _, _, _, _ := setupFlagSet(); return fs },
 	},
 	{
 		"--version", "print this build's version",

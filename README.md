@@ -58,6 +58,11 @@ A join line carries everything a device needs (server address, user,
 access token and encryption key). It works **once, for 20 minutes**,
 and any newer line for the same user replaces it.
 
+The device keeps the token and key in files only you can read. On a
+desktop, `wcp set keychain on` also seals them with the OS keychain
+(Windows DPAPI, macOS Keychain, or the Linux keyring through
+`secret-tool`); leave it off on machines you only reach over SSH.
+
 ### Users and devices
 
 Each device is signed in as **one user**. The server can host many

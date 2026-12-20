@@ -171,7 +171,7 @@ func listSaved() ([]Profile, int, error) {
 		paths := profilePaths(n)
 		out = append(out, Profile{
 			N: n, Host: readLine(paths[0]), User: readLine(paths[1]),
-			Token: readLine(paths[2]), Key: readLine(paths[3]),
+			Token: secretOrEmpty(paths[2]), Key: secretOrEmpty(paths[3]),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].N < out[j].N })
@@ -229,6 +229,12 @@ func copyLogin(from, to []string) error {
 
 // readLine returns a small file's content without surrounding space,
 // or "" when it is missing.
+// secretOrEmpty reads a token or key file, "" when it can't be opened.
+func secretOrEmpty(path string) string {
+	value, _ := readSecret(path)
+	return value
+}
+
 func readLine(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {

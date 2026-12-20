@@ -89,7 +89,11 @@ func runTokenVerb(verb string, rest []string) int {
 		return doSetToken(rest[0])
 	case "get":
 		token, err := config.ReadStoredToken()
-		if err != nil || token == "" {
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		if token == "" {
 			printError("no token is set on this machine")
 			return 1
 		}

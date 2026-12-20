@@ -79,7 +79,8 @@ issue_token() {
 # code_of pulls the first user/code[-key] token out of an upload's output.
 code_of() {
     grep -v 'browser link' <<< "$1" |
-        grep -oE '[a-z0-9_-]+/[pts][A-Za-z0-9]+(-[A-Za-z0-9]+)?' | head -1
+        grep -oE '[a-z0-9_-]+/([ps][A-Za-z0-9]+|[0-9]+[a-z]+)(-[A-Za-z0-9]+)?' |
+        head -1
 }
 
 
@@ -133,7 +134,7 @@ expect_eq "a: fetches bob's share" "$(box a wcp . "$REPLY" -n 2>/dev/null)" \
     "reply from bob"
 
 check "a: check perm lists the p code" ok sh -c \
-    "bash '$SB' run a wcp check perm | grep -q '^${PERM#alice/}\b'"
+    "bash '$SB' run a wcp check perm | grep -qE '^ *${PERM#alice/} '"
 check "b: check perm sees none of alice's" fail sh -c \
     "bash '$SB' run b wcp check perm | grep -q 'stdin'"
 

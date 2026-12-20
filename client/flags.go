@@ -131,6 +131,10 @@ Identity (no flags of their own):
                          it for you); checked like set user
   wcp get token          print the stored token
   wcp clear token        forget the stored token
+  wcp set keychain on|off   seal the token and key with the OS keychain
+                         (off by default; needs your desktop session, so
+                         not for SSH-only machines)
+  wcp get keychain       say whether the keychain is on
   wcp set crid <value>   store a <username>-<key> pair in one call
   wcp get crid           print username and key as <username>-<key>
   wcp clear crid         forget both username and key

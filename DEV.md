@@ -9,14 +9,13 @@ This is the deploy runbook: what to do, in order, to stand up
 
 ## 1. Pick a deployment style, up front
 
-Three styles, each with its own dependency on the server side —
+Two styles, each with its own dependency on the server side —
 `--setup`'s `-network` flag checks/wires the right one so step 2
 doesn't need separate manual prep per style:
 
 | Style | `-network` value | What it needs |
 |---|---|---|
-| Tailscale, direct | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `-network tailscale` checks both and binds `-addr` to the tailnet IP automatically. No VPS/domain/deploy.sh involved. |
-| Raw public IP, no domain | `direct` | Nothing to install — just needs `-host-ip <this box's public IP>` so `--setup` can bind `0.0.0.0` and print the exact `ufw allow`/client `--host` lines. |
+| Tailscale only | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `-network tailscale` checks both and binds `-addr` to the tailnet IP automatically. No VPS/domain/deploy.sh involved. |
 | Subdomain (real domain) | `domain` | Forces `-mode docker` (bare metal domain exposure isn't supported) and does nothing else locally — the actual dependency (`cloudflared`, the shared tunnel) lives on the **VPS**, wired by `deploy.sh` in step 4, not here. |
 
 Leave `-network` unset to skip all of this and set `-addr` by hand —
@@ -51,7 +50,6 @@ Once that's done, SSH in as the new user and build (or download) the
 
 ```
 sudo bash setup.sh --mode bare --network tailscale
-sudo bash setup.sh --mode bare --network direct --host-ip <public-ip>
 sudo bash setup.sh --mode docker --network domain
 ```
 
@@ -107,7 +105,7 @@ device, `wcp invite` prints a line for the next one, `wcp invite
 
 ## 4. VPS wiring (public exposure, domain style only)
 
-Skip this entirely for the `tailscale`/`direct` styles from step 1 —
+Skip this entirely for the `tailscale` style from step 1 —
 only the `domain` style (subdomain, a real public hostname) needs
 anything from this section.
 
@@ -387,12 +385,10 @@ server --setup
     	docker mode: container name (default "wcp")
   -data-dir string
     	data directory; in docker mode a host folder to mount, instead of a volume (default "/var/lib/wcp")
-  -host-ip string
-    	network direct: this box's public IP
   -mode string
     	install mode: bare or docker (prompted if omitted)
   -network string
-    	deployment style: tailscale, direct, or domain
+    	deployment style: tailscale or domain
 
 server --version
     print this build's version

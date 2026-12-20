@@ -12,7 +12,7 @@ import (
 // verbTargets lists the identity/state nouns `wcp get/set/clear` accept.
 var verbTargets = map[string]bool{
 	"key": true, "user": true, "crid": true, "hotkey": true,
-	"download-path": true, "host": true, "token": true,
+	"download-path": true, "host": true, "token": true, "keychain": true,
 }
 
 // verbTargetList names verbTargets for messages, in a fixed order.
@@ -84,6 +84,10 @@ func runVerb(args []string) int {
 		return rtlog.Track(entryPoint(), cmd, args, func() int {
 			return runTokenVerb(verb, rest)
 		})
+	case "keychain":
+		return rtlog.Track(entryPoint(), cmd, args, func() int {
+			return runKeychainVerb(verb, rest)
+		})
 	default:
 		return rtlog.Track(
 			entryPoint(),
@@ -95,6 +99,35 @@ func runVerb(args []string) int {
 }
 
 // Helpers
+
+// runKeychainVerb backs `wcp set keychain on|off` and `wcp get
+// keychain`; `clear keychain` is the same as off.
+func runKeychainVerb(verb string, rest []string) int {
+	if verb == "get" {
+		if config.KeychainOn() {
+			fmt.Println("on: the token and key are sealed by the OS keychain")
+		} else {
+			fmt.Println("off: the token and key are plain files only you can read")
+		}
+		return 0
+	}
+	on := verb == "set" && len(rest) == 1 && rest[0] == "on"
+	off := verb == "clear" || (len(rest) == 1 && rest[0] == "off")
+	if !on && !off || verb == "clear" && len(rest) > 0 {
+		printError("use wcp set keychain on|off")
+		return 1
+	}
+	if err := config.SetKeychain(on); err != nil {
+		printError(err.Error())
+		return 1
+	}
+	if on {
+		printInfo("The token and key are now sealed by the OS keychain.")
+	} else {
+		printInfo("The token and key are plain files again (readable by you only).")
+	}
+	return 0
+}
 
 func runKeyVerb(verb string, rest []string) int {
 	switch verb {
