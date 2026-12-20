@@ -159,7 +159,7 @@
   async function openShare(user, code, key) {
     show("share");
     const status = $("share-status");
-    if (!/^s[0-9a-z]{5}$/.test(code)) {
+    if (!/^s[0-9a-z]{5,6}$/.test(code)) {
       fail("share-error", "Only share codes (starting with s) open here. Codes " +
         "starting with t or p open on your own page, /" + user + ", once this " +
         "browser is signed in.");

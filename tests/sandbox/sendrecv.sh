@@ -121,7 +121,7 @@ out="$(box a sh -c 'echo "shared by alice" | wcp -w -n' 2>&1)"
 SHARE="$(code_of "$out")"
 echo "share code: $SHARE" >> "$LOG"
 expect_eq "a: -w gives an s code with a key" \
-    "$([[ "$SHARE" =~ ^alice/s[a-z0-9]{5}-[A-Za-z0-9]+$ ]] && echo yes)" yes
+    "$([[ "$SHARE" =~ ^alice/s[a-z0-9]{6}-[A-Za-z0-9]+$ ]] && echo yes)" yes
 expect_eq "b: fetches alice's share" "$(box b wcp . "$SHARE" -n 2>/dev/null)" \
     "shared by alice"
 check "b: share without its key does not decrypt" fail \

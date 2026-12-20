@@ -57,8 +57,9 @@ func Run(args []string, buildVersion string) int {
 
 // Helpers
 
-// newMux opens the store in dataDir and returns the server's routes.
-func newMux(dataDir string) (*http.ServeMux, error) {
+// newMux opens the store in dataDir and returns the server's routes,
+// behind the limit on failed guesses.
+func newMux(dataDir string) (http.Handler, error) {
 	store, err := index.NewStore(dataDir)
 	if err != nil {
 		return nil, err
@@ -66,7 +67,7 @@ func newMux(dataDir string) (*http.ServeMux, error) {
 	a := &api{store: store, dataDir: dataDir}
 	mux := http.NewServeMux()
 	a.routes(mux)
-	return mux, nil
+	return a.limitGuesses(mux), nil
 }
 
 // serveFlagSet builds the default (no subcommand) mode's flags —

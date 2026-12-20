@@ -26,6 +26,7 @@ const maxInviteBytes = 64 << 10
 type api struct {
 	store   *index.Store
 	dataDir string
+	guesses guessLimiter
 }
 
 // checkRow is one line of a `wcp check` listing.
@@ -190,6 +191,7 @@ func (a *api) handleJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		a.missed(r)
 		http.Error(w, "server: no such join code", http.StatusNotFound)
 		return
 	}
@@ -245,6 +247,7 @@ func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		a.missed(r)
 		http.Error(w, "server: no such code", http.StatusNotFound)
 		return
 	}
@@ -309,6 +312,7 @@ func (a *api) authorized(w http.ResponseWriter, r *http.Request, user string) bo
 	if a.store.CheckToken(user, token) {
 		return true
 	}
+	a.missed(r)
 	http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 	return false
 }

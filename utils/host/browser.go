@@ -62,6 +62,9 @@ func (a *api) handleBrowserUnlock(w http.ResponseWriter, r *http.Request) {
 	secret, left, known, err := a.store.BrowserUnlock(
 		r.PathValue("user"), req.Browser, req.Pin, time.Now(),
 	)
+	if err == nil && secret == "" {
+		a.missed(r)
+	}
 	switch {
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
