@@ -193,6 +193,10 @@ wcp rm 3b p2                   # delete codes (asks first for permanent ones)
 wcp share 3b                   # share one of your codes: new s code and key, 24h
 ```
 
+Windows PowerShell 5.1 pipes text to programs as ASCII, so accents and
+emoji become `?`. Run `$OutputEncoding = [Text.UTF8Encoding]::new()`
+first (or put it in your profile), or use PowerShell 7.
+
 To another user on the same server, sealed so only their devices can
 open it:
 

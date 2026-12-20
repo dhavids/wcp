@@ -69,6 +69,8 @@ func directNetwork(hostIP, addr string) (string, []string, error) {
 		fmt.Sprintf("binding 0.0.0.0:%s -- allow it through the firewall:", port),
 		fmt.Sprintf("  sudo ufw allow %s/tcp", port),
 		fmt.Sprintf("clients reach this server with --host http://%s:%s", hostIP, port),
+		"this is plain http: tokens and file names cross the internet " +
+			"readable (contents stay encrypted) -- prefer tailscale or domain",
 	}
 	return newAddr, notes, nil
 }

@@ -23,9 +23,9 @@ func doUpdate(beta bool) int {
 		return 1
 	}
 
-	installed, err := exec.LookPath("wcp")
+	installed, err := installedWcp(srcPath)
 	if err != nil {
-		printError("wcp is not on your PATH yet — install it first")
+		printError(err.Error())
 		return 1
 	}
 	installedReal, err := filepath.EvalSymlinks(installed)
@@ -59,6 +59,22 @@ func doUpdate(beta bool) int {
 	printInfo("updated: " + installedReal)
 	restartAfterUpdate(installedReal)
 	return 0
+}
+
+// installedWcp finds the installed wcp: the one on PATH, else this
+// binary itself when it is an installed copy rather than a build in a
+// source checkout. A shell that skips the login profile, such as a
+// command run over ssh, may not have the install folder on PATH.
+func installedWcp(self string) (string, error) {
+	if found, err := exec.LookPath("wcp"); err == nil {
+		return found, nil
+	}
+	name := filepath.Base(self)
+	_, err := os.Stat(filepath.Join(filepath.Dir(self), "go.mod"))
+	if (name == "wcp" || name == "wcp.exe") && errors.Is(err, os.ErrNotExist) {
+		return self, nil
+	}
+	return "", errors.New("wcp is not installed yet — install it first")
 }
 
 // restartAfterUpdate restarts what still runs the old binary: the hotkey
