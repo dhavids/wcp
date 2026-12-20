@@ -186,9 +186,13 @@ func runHostVerb(verb string, rest []string) int {
 }
 
 func doSetHost(url string) int {
+	old, _ := config.ReadStoredHost()
 	if err := config.WriteStoredHost(url); err != nil {
 		printError(err.Error())
 		return 1
+	}
+	if old != "" && old != url {
+		retargetQueue(old, url)
 	}
 	printInfo("host set to " + url)
 	return 0

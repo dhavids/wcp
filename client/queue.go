@@ -237,11 +237,31 @@ func dropQueue(which string) int {
 			dropped++
 		}
 	}
+	if dropped == 0 && which == "all" {
+		printInfo("Nothing is queued.")
+		return 0
+	}
 	if dropped == 0 {
 		printError("No queued upload " + which + ".")
 		return 1
 	}
 	return 0
+}
+
+// retargetQueue moves uploads waiting for oldHost to newHost, for when
+// a server's address changes.
+func retargetQueue(oldHost, newHost string) {
+	waiting, _ := loadQueue()
+	for _, q := range waiting {
+		if q.Host != oldHost {
+			continue
+		}
+		q.Host = newHost
+		if meta, err := json.Marshal(q); err == nil {
+			path := filepath.Join(config.QueueDir(), q.ID+".json")
+			os.WriteFile(path, meta, 0o600)
+		}
+	}
 }
 
 // loadQueue returns the waiting uploads, oldest first.
