@@ -27,6 +27,7 @@ TAILNET_PORT=""
 PUBLIC_HOST=""
 SERVER_REPO=""
 CF_TOKEN=""
+OVERWRITE_DNS=""
 ONLY=""
 SKIP=""
 START=""
@@ -57,6 +58,8 @@ Optional:
                        Tunnel (the tunnel step) and check it answers
   --server-repo DIR    The server repo checkout the tunnel step uses
                        (default: ~/server, else a clone in /opt/wcp/server)
+  --overwrite-dns      Point --public-host at this box's tunnel even if
+                       its DNS record routes somewhere else today
   --cloudflare-token T Use a tunnel made in the Cloudflare dashboard
                        instead of the server repo; T is its token, or -
                        to paste it at a prompt
@@ -280,12 +283,14 @@ tunnel_with_server_repo() {
     local tunnel
     tunnel="$(sed -n 's/^CF_TUNNEL_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' \
         "$repo/cloudflared/.env")"
-    if cloudflared tunnel route dns "$tunnel" "$PUBLIC_HOST" 2>&1 |
+    local route=(cloudflared tunnel route dns)
+    [ -n "$OVERWRITE_DNS" ] && route+=(--overwrite-dns)
+    if "${route[@]}" "$tunnel" "$PUBLIC_HOST" 2>&1 |
         sed 's/^/[INFO] tunnel: /'; then
         return
     fi
     print_warn "tunnel: could not add the DNS record; if $PUBLIC_HOST already"
-    print_warn "points elsewhere, change it in the Cloudflare dashboard"
+    print_warn "points elsewhere, rerun with --overwrite-dns"
 }
 
 # server_repo prints the server repo checkout to use, updating it, or
@@ -395,6 +400,7 @@ while [ $# -gt 0 ]; do
         --public-host) PUBLIC_HOST="$2"; shift 2 ;;
         --server-repo) SERVER_REPO="$2"; shift 2 ;;
         --cloudflare-token) CF_TOKEN="$2"; shift 2 ;;
+        --overwrite-dns) OVERWRITE_DNS="1"; shift ;;
         --only) ONLY="$2"; shift 2 ;;
         --skip) SKIP="$2"; shift 2 ;;
         --start) START="$2"; shift 2 ;;

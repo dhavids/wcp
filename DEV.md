@@ -120,7 +120,8 @@ sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
   runs. Writes `wcp/cloudflared.ingress.<name>.yml` (dropping any other
   wcp fragment on the box), runs `cloudflared/reconfigure.sh`, or
   `start.sh -t <hostname> -s wcp` on a box with no tunnel yet (prints a
-  Cloudflare login link once), then `cloudflared tunnel route dns`.
+  Cloudflare login link once), then `cloudflared tunnel route dns`
+  (`--overwrite-dns` moves a name that routes to another tunnel today).
 - **Token route** (`--cloudflare-token <t>`, or `-` to paste it): for a
   tunnel made in the Cloudflare dashboard. Installs cloudflared from its
   release `.deb` if needed and runs `cloudflared service install <t>`;
