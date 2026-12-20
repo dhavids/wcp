@@ -328,11 +328,19 @@ func runWcpc(args []string) int {
 		fmt.Print(Usage())
 		return 0
 	}
+	if f.Version {
+		fmt.Println(version)
+		return 0
+	}
 	if len(f.Args) > 0 {
-		printError(
-			"wcpc takes no arguments (it pushes the clipboard to your wcp-host buffer)",
-		)
-		return 1
+		// An unquoted name with spaces arrives as several words
+		path := strings.Join(f.Args, " ")
+		if !isUploadableFile(path) {
+			printError(fmt.Sprintf("wcpc: no file named %q — wcpc alone pushes the "+
+				"clipboard, wcpc <file> pushes that file", path))
+			return 1
+		}
+		return pushFileToBuffer(f, path)
 	}
 	return pushClipboardToWcpHostBuffer(f)
 }
@@ -347,6 +355,10 @@ func runWcpp(args []string) int {
 	}
 	if f.Help {
 		fmt.Print(Usage())
+		return 0
+	}
+	if f.Version {
+		fmt.Println(version)
 		return 0
 	}
 	return retrieveWcpHostBuffer(f, stdoutSink)
@@ -364,8 +376,13 @@ func runWcpv(args []string) int {
 		printError(err.Error())
 		return 1
 	}
+	f.ToClipboard = true
 	if f.Help {
 		fmt.Print(Usage())
+		return 0
+	}
+	if f.Version {
+		fmt.Println(version)
 		return 0
 	}
 	if len(f.Args) > 0 {

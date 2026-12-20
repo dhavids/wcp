@@ -35,7 +35,10 @@ type Flags struct {
 	Share        bool
 	DownloadDir  string
 	HotkeyDaemon bool
-	Args         []string
+	// ToClipboard is set by wcpv: a received image also goes on the
+	// clipboard
+	ToClipboard bool
+	Args        []string
 }
 
 const usageText = `wcp — web-based sharing of files, text, and stdin via a short code;
@@ -62,6 +65,10 @@ Usage:
   wcp invite --web               print a link that signs a browser in
   wcp stop [server|client]       stop this machine's server, hotkey daemon,
                                  or both
+  wcpc [<file>]                  push the clipboard (text or an image), or a
+                                 file, to your buffer
+  wcpp | wcpv [<code>]           pull the buffer (or a code); wcpv puts text
+                                 and images on the clipboard
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one

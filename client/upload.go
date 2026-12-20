@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -90,7 +91,7 @@ func uploadFile(f *Flags, path string) int {
 	if cfg.encrypt && size > maxEncSize && !f.Force {
 		printError(fmt.Sprintf(
 			"%s is over the %s encrypted limit — pass -f to raise it to %s, "+
-				"or -p to upload as-is",
+				"or -u to upload it unencrypted",
 			humanSize(int(size)), humanSize(maxEncSize), humanSize(maxForceSize)))
 		return 1
 	}
@@ -133,15 +134,52 @@ func uploadStdin(f *Flags, data io.Reader) int {
 // mode to always be the buffer, regardless of -p/-w.
 func pushClipboardToWcpHostBuffer(f *Flags) int {
 	text, err := clipboard.Paste()
-	if err != nil {
-		printError("wcpc could not read the clipboard; " + clipboard.Hint())
-		return 1
-	}
-	if text == "" {
-		printError("wcpc: the clipboard holds no text")
+	if err != nil || text == "" {
+		// No text: a screenshot or copied picture goes up as a PNG file
+		image, imageErr := clipboard.PasteImage()
+		if len(image) > maxForceSize {
+			printError("wcpc: the clipboard image is over " + humanSize(maxForceSize))
+			return 1
+		}
+		if len(image) > 0 {
+			return pushToBuffer(f, bytes.NewReader(image), "clipboard.png", "clipboard.png")
+		}
+		if err != nil || errors.Is(imageErr, clipboard.ErrNoTool) {
+			printError("wcpc could not read the clipboard; " + clipboard.Hint())
+			return 1
+		}
+		printError("wcpc: the clipboard holds no text or image")
 		return 1
 	}
 
+	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
+		return pushFileToBuffer(f, candidate)
+	}
+	return pushToBuffer(f, strings.NewReader(text), "paste.txt", "")
+}
+
+// pushFileToBuffer puts the file at path in the buffer, so wcpp and wcpv
+// on another machine save it as that file.
+// Buffer pushes skip the -f limit for encrypted files: the 30s buffer
+// limit already stops anything too large to arrive quickly.
+func pushFileToBuffer(f *Flags, path string) int {
+	if info, err := os.Stat(path); err == nil && info.Size() > maxForceSize {
+		printError(fmt.Sprintf("wcpc: %s is over %s", path, humanSize(maxForceSize)))
+		return 1
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	defer file.Close()
+	name := filepath.Base(path)
+	return pushToBuffer(f, file, name, name)
+}
+
+// pushToBuffer uploads data to the wcp-host buffer under name; fileName
+// is "" for text, which arrives as text rather than a file.
+func pushToBuffer(f *Flags, data io.Reader, name, fileName string) int {
 	cfg, err := resolveUploadConfig(f)
 	if err != nil {
 		printError(err.Error())
@@ -155,26 +193,9 @@ func pushClipboardToWcpHostBuffer(f *Flags) int {
 		return 1
 	}
 
-	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
-		file, err := os.Open(candidate)
-		if err != nil {
-			printError(err.Error())
-			return 1
-		}
-		defer file.Close()
-		name := filepath.Base(candidate)
-		_, exitCode := runUploadWithConfig(f, cfg, file, name, name)
-		if exitCode != 0 {
-			return exitCode
-		}
-	} else {
-		reader := strings.NewReader(text)
-		_, exitCode := runUploadWithConfig(f, cfg, reader, "paste.txt", "")
-		if exitCode != 0 {
-			return exitCode
-		}
+	if _, exitCode := runUploadWithConfig(f, cfg, data, name, fileName); exitCode != 0 {
+		return exitCode
 	}
-
 	printInfo("pushed to buffer")
 	return 0
 }

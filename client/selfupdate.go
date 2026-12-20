@@ -16,7 +16,11 @@ import (
 const (
 	updateRepo       = "dhavids/wcp"
 	releaseCheckTime = 10 * time.Second
-	releaseFetchTime = 60 * time.Second
+	releaseFetchTime = 5 * time.Minute
+	// updateFromEnv points --update at a folder served over HTTP with
+	// tag, checksums.txt and the release binaries, to test an update
+	// before publishing one
+	updateFromEnv = "WCP_UPDATE_FROM"
 )
 
 // version is the release tag this binary was built from, stamped by the
@@ -54,6 +58,9 @@ func selfUpdateFromRelease(installedReal string) int {
 
 	assetPath := filepath.Join(workdir, asset)
 	base := fmt.Sprintf("https://github.com/%s/releases/download/%s", updateRepo, tag)
+	if from := os.Getenv(updateFromEnv); from != "" {
+		base = strings.TrimSuffix(from, "/")
+	}
 	if err := downloadFile(base+"/"+asset, assetPath); err != nil {
 		printError(err.Error())
 		return 1
@@ -84,6 +91,7 @@ func selfUpdateFromRelease(installedReal string) int {
 	}
 	refreshAliases(filepath.Dir(installedReal))
 	printInfo("updated to " + tag + ": " + installedReal)
+	restartAfterUpdate(installedReal)
 	return 0
 }
 
@@ -116,6 +124,9 @@ func releaseAssetName() string {
 // latestReleaseTag reads the latest release's tag from where GitHub's
 // /releases/latest page redirects, without using the rate-limited API.
 func latestReleaseTag() (string, error) {
+	if from := os.Getenv(updateFromEnv); from != "" {
+		return testReleaseTag(strings.TrimSuffix(from, "/") + "/tag")
+	}
 	url := fmt.Sprintf("https://github.com/%s/releases/latest", updateRepo)
 	httpClient := &http.Client{
 		Timeout: releaseCheckTime,
@@ -135,6 +146,20 @@ func latestReleaseTag() (string, error) {
 		return "", fmt.Errorf("checking for a release: no published release found")
 	}
 	return tag, nil
+}
+
+// testReleaseTag reads the tag a test release folder names.
+func testReleaseTag(url string) (string, error) {
+	resp, err := (&http.Client{Timeout: releaseCheckTime}).Get(url)
+	if err != nil {
+		return "", fmt.Errorf("checking for a release: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checking for a release: no tag at %s", url)
+	}
+	return strings.TrimSpace(string(body)), nil
 }
 
 func downloadFile(url, dst string) error {

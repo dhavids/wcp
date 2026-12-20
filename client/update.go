@@ -57,7 +57,29 @@ func doUpdate() int {
 	}
 	refreshAliases(filepath.Dir(installedReal))
 	printInfo("updated: " + installedReal)
+	restartAfterUpdate(installedReal)
 	return 0
+}
+
+// restartAfterUpdate restarts what still runs the old binary: the hotkey
+// daemon and this machine's installed server.
+func restartAfterUpdate(exePath string) {
+	if daemonRunning() {
+		stopRunningDaemon()
+		if err := startDaemonBackground(exePath); err != nil {
+			printWarn("could not restart the hotkey daemon: " + err.Error() +
+				" — it starts with the next wcp command")
+		} else {
+			printInfo("restarted the hotkey daemon")
+		}
+	}
+	restarted, err := restartServeAutostart()
+	switch {
+	case err != nil:
+		printWarn("the server still runs the old version: " + err.Error())
+	case restarted:
+		printInfo("restarted the wcp server")
+	}
 }
 
 // Helpers

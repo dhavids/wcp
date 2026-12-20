@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -18,6 +19,9 @@ import (
 // It never applies to a file-shaped retrieval (one carrying a
 // wcp-name header) — those are always saved to disk, same as always.
 type outputSink func([]byte)
+
+// pngMagic starts every PNG file.
+var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
 // stdoutSink is `wcp <code>`'s own behavior — print to stdout.
 func stdoutSink(data []byte) {
@@ -191,6 +195,14 @@ func decryptAndEmit(
 		return 1
 	}
 	printInfo(savedPath)
+	if f.ToClipboard && bytes.HasPrefix(data, pngMagic) {
+		if err := clipboard.CopyImage(data); err != nil {
+			printWarn("saved, but could not put the image on the clipboard (" +
+				clipboard.Hint() + ")")
+		} else {
+			printInfo("image copied to clipboard")
+		}
+	}
 	return 0
 }
 

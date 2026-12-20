@@ -180,6 +180,24 @@ update script needed. `wcp --uninstall` reverses `install.sh`/
 from wherever they're installed. Also no separate script — unlike
 installing, nothing here needs network access.
 
+After swapping the binary, `--update` restarts what still runs the old
+one: the hotkey daemon, and the server `wcp serve --install` set up
+(the systemd user unit; the Windows startup task, after checking this
+account may start it so the server is never left down; on macOS it
+prints the `sudo launchctl kickstart` command unless run as root).
+
+To test an update before publishing a release, serve a folder holding
+`tag` (the version to offer), `checksums.txt` (`sha256sum` output) and
+the `wcp_<os>_<arch>[.exe]` binaries, built with
+`-ldflags "-X main.version=<tag>"`, then:
+
+```
+WCP_UPDATE_FROM=http://<host>:<port> wcp --update
+```
+
+Install the older build into its own folder first and put it at the
+front of `PATH`, so the real install is left alone.
+
 ## 6. Final check
 
 Confirm retrieval works through whichever path you set up — directly

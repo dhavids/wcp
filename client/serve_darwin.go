@@ -128,6 +128,20 @@ func serveAutostartNote() string {
 	return ""
 }
 
+// restartServeAutostart restarts the LaunchDaemon's server so it runs an
+// updated binary; restarted is false when none is installed. It needs
+// root, and says the sudo command otherwise.
+func restartServeAutostart() (restarted bool, err error) {
+	if _, err := os.Stat(serveDaemonPath); err != nil {
+		return false, nil
+	}
+	kick := []string{"kickstart", "-k", "system/" + serveAgentLabel}
+	if os.Geteuid() != 0 {
+		return true, errors.New("restart it with: sudo launchctl " + strings.Join(kick, " "))
+	}
+	return true, exec.Command("launchctl", kick...).Run()
+}
+
 // serveAgentPath is where older installs put the LaunchAgent.
 func serveAgentPath() (string, error) {
 	home, err := realHome()
