@@ -183,7 +183,8 @@ td.when { width: 7.5rem; color: var(--muted); font-size: 0.9rem; white-space: no
 td.actions { width: 13rem; white-space: nowrap; }
 td.empty { color: var(--muted); font-size: 0.9rem; }
 td.actions button + button { margin-left: 0.35rem; }
-tbody tr:not(.viewer-row):hover td { background: var(--panel); }
+tbody tr:not(.viewer-row, .more-row):hover td { background: var(--panel); }
+td.more { padding-top: 0.5rem; text-align: left; font-size: 0.9rem; }
 td:first-child { padding-left: 0.4rem; }
 
 tr.viewer-row td { padding: 0 0 0.75rem; border-top: 0; text-align: left; }

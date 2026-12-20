@@ -9,6 +9,10 @@
   const NAME_PREFIX = encoder.encode("wcp-name:");
   const MAX_UPLOAD = 100 * 1024 * 1024;
   const PREVIEW_LEN = 25;
+  // SHOWN_ROWS is how many entries a list shows before its "Show all"
+  const SHOWN_ROWS = 6;
+  // expanded holds the ids of the lists showing all their entries
+  const expanded = new Set();
   // openedButton is the Open button of the entry shown, if any
   let openedButton = null;
 
@@ -379,7 +383,10 @@
       body.append(el("tr", {}, [empty]));
       return;
     }
+    const time = (row) => Date.parse(row.uploaded_at) || 0;
+    rows = rows.slice().sort((a, b) => time(b) - time(a));
     const sealed = [];
+    const extra = [];
     for (const row of rows) {
       const when = row.uploaded_at ? shortDate(new Date(row.uploaded_at)) : "";
       const file = el("td", { className: "file", textContent: plainName(row) });
@@ -398,14 +405,17 @@
         shareButton.onclick = () => shareEntry(row.code);
         buttons.push(shareButton);
       }
-      body.append(el("tr", {}, [
+      const tr = el("tr", {}, [
         el("td", { className: "code", textContent: row.code }),
         file,
         el("td", { className: "when", textContent: when }),
         el("td", { className: "actions" }, buttons),
-      ]));
+      ]);
+      if (body.children.length >= SHOWN_ROWS) extra.push(tr);
+      body.append(tr);
       if (row.label) sealed.push([row, file]);
     }
+    if (extra.length) addShowAll(body, extra);
 
     // Each label takes a key derivation, so they open one at a time
     for (const [row, file] of sealed) {
@@ -420,6 +430,30 @@
         label.kind === "text" ? "\u201c" + label.value + "\u201d" : "data";
       file.title = file.textContent;
     }
+  }
+
+  // addShowAll hides the rows past SHOWN_ROWS behind a toggle that
+  // stays as the user left it when the list refreshes
+  function addShowAll(body, extra) {
+    const toggle = el("button", { type: "button", className: "link" });
+    const apply = () => {
+      const open = expanded.has(body.id);
+      for (const tr of extra) tr.hidden = !open;
+      toggle.textContent = open ? "Show fewer" :
+        "Show all (" + extra.length + " more)";
+    };
+    toggle.onclick = () => {
+      if (expanded.has(body.id)) {
+        expanded.delete(body.id);
+        if (extra.some((tr) => tr.contains(openedButton))) closeViewer();
+      } else {
+        expanded.add(body.id);
+      }
+      apply();
+    };
+    const cell = el("td", { className: "more", colSpan: 4 }, [toggle]);
+    body.append(el("tr", { className: "more-row" }, [cell]));
+    apply();
   }
 
   // shareEntry uploads one of the user's entries again as a share under
