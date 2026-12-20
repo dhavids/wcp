@@ -9,6 +9,8 @@
   const NAME_PREFIX = encoder.encode("wcp-name:");
   const MAX_UPLOAD = 100 * 1024 * 1024;
   const PREVIEW_LEN = 25;
+  // openedButton is the Open button of the entry shown, if any
+  let openedButton = null;
 
   // The user whose page this is, and their login, held in memory only
   // while unlocked
@@ -347,11 +349,11 @@
 
   function openHome() {
     show("home");
-    $("viewer").hidden = true;
     refresh();
   }
 
   async function refresh() {
+    closeViewer();
     fail("list-error", "");
     const base = "/" + encodeURIComponent(pageUser);
     try {
@@ -384,16 +386,17 @@
       file.title = file.textContent;
       const openButton = el("button", { type: "button", className: "small",
         textContent: "Open" });
-      openButton.onclick = () => openEntry(row.code, row.name || "");
-      const deleteButton = el("button", { type: "button", className: "small",
-        textContent: "Delete" });
+      openButton.onclick = () => openButton === openedButton ? closeViewer() :
+        openEntry(row.code, row.name || "", openButton);
+      const deleteButton = el("button", { type: "button",
+        className: "small quiet danger", textContent: "Delete" });
       deleteButton.onclick = () => removeEntry(row.code);
-      const buttons = [openButton, " ", deleteButton];
+      const buttons = [openButton, deleteButton];
       if (row.code !== "buffer") {
-        const shareButton = el("button", { type: "button", className: "small",
+        const shareButton = el("button", { type: "button", className: "small quiet",
           textContent: "Share" });
         shareButton.onclick = () => shareEntry(row.code);
-        buttons.push(" ", shareButton);
+        buttons.push(shareButton);
       }
       body.append(el("tr", {}, [
         el("td", { className: "code", textContent: row.code }),
@@ -485,7 +488,6 @@
       fail("list-error", err.message);
       return;
     }
-    $("viewer").hidden = true;
     refresh();
   }
 
@@ -529,8 +531,25 @@
       runes.slice(0, PREVIEW_LEN).join("") + "\u2026";
   }
 
-  async function openEntry(code, filename) {
+  // closeViewer folds away an opened entry and puts the viewer back
+  // outside the lists, which refresh rebuilds
+  function closeViewer() {
     const viewer = $("viewer");
+    viewer.hidden = true;
+    $("viewer-home").append(viewer);
+    for (const row of document.querySelectorAll("tr.viewer-row")) row.remove();
+    if (openedButton) openedButton.textContent = "Open";
+    openedButton = null;
+  }
+
+  // openEntry fetches, opens and shows an entry in a row under its own
+  async function openEntry(code, filename, button) {
+    closeViewer();
+    const viewer = $("viewer");
+    const cell = el("td", { colSpan: 4 }, [viewer]);
+    button.closest("tr").after(el("tr", { className: "viewer-row" }, [cell]));
+    button.textContent = "Close";
+    openedButton = button;
     viewer.hidden = false;
     $("viewer-title").textContent = code + (filename ? " · " + filename : "");
     $("viewer-result").replaceChildren();
@@ -665,7 +684,7 @@
       if (confirm("Sign this browser out?")) signedOut("");
     };
     $("upload-form").onsubmit = upload;
-    $("viewer-close").onclick = () => { $("viewer").hidden = true; };
+    $("viewer-close").onclick = closeViewer;
     $("lock").onclick = () => location.reload();
     $("forget").onclick = forget;
     $("change-pin").onclick = changePin;
