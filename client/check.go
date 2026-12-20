@@ -41,7 +41,7 @@ func runCheck(args []string) int {
 		return 1
 	}
 	if host == "" {
-		printError("no wcp-host endpoint configured — run wcp set host <url> first")
+		printError("Not signed in to a server. Run wcp join <line> first.")
 		return 1
 	}
 	user, token, err := requireStoredLogin()
@@ -77,12 +77,9 @@ func runCheck(args []string) int {
 	if signedInToSeveral() {
 		where = " on " + activeServerName()
 	}
-	switch {
-	case info.Today > 0:
+	if info.Today > 0 {
 		fmt.Printf("\ntoday is day %d%s · temp codes last %s\n",
 			info.Today, where, dayCount(info.RetentionDays))
-	case where != "":
-		fmt.Printf("\nlisted%s\n", where)
 	}
 	return 0
 }
@@ -210,7 +207,12 @@ func printPermRows(rows []backend.WcpHostCheckRow, key string, headed bool) {
 // and when it was uploaded.
 func printRow(row backend.WcpHostCheckRow, key, when string) {
 	name, size := openLabel(row, key)
-	fmt.Printf("  %-6s %s  %7s  %s\n", row.Code, fitName(name), humanSize(int(size)), when)
+	// Servers before v0.1.2 send no size
+	shown := ""
+	if size > 0 || row.Label != "" {
+		shown = humanSize(int(size))
+	}
+	fmt.Printf("  %-6s %s  %7s  %s\n", row.Code, fitName(name), shown, when)
 }
 
 // dayHeading names a day: its number and date, marking today and

@@ -19,7 +19,8 @@ func (s *Store) Delete(user, code string) (ok bool, err error) {
 		}
 		removeBlob(data.Entry.BlobRef)
 		return true, s.saveJSON(user, bufferFile, &bufferData{})
-	case strings.HasPrefix(code, "p"):
+	// Codes from before codes were lowercase start with a capital
+	case strings.HasPrefix(strings.ToLower(code), "p"):
 		var data permanentData
 		if err := s.loadJSON(user, permanentFile, &data); err != nil {
 			return false, err
@@ -28,7 +29,7 @@ func (s *Store) Delete(user, code string) (ok bool, err error) {
 			return false, nil
 		}
 		return true, s.saveJSON(user, permanentFile, &data)
-	case strings.HasPrefix(code, "s"):
+	case strings.HasPrefix(strings.ToLower(code), "s"):
 		data, err := s.loadWeb(user)
 		if err != nil || !dropEntry(data.Entries, code) {
 			return false, err

@@ -286,9 +286,6 @@ func fetchWcpHostCode(
 		printError(err.Error())
 		return true, 1
 	}
-	if f.Host == "" && config.ServerTagDue() {
-		printInfo("from " + activeServerName())
-	}
 
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/" + bareCode
 	return true, handleRetrievedBody(f, body, encKey, outFile, "text/plain", url, sink)

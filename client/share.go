@@ -63,7 +63,7 @@ func runShare(args []string) int {
 		return exitCode
 	}
 	printInfo(out)
-	printInfo("Anyone with this code and key can open it for 24 hours.")
+	printInfo("Expires in 24 hours.")
 	return 0
 }
 

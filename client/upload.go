@@ -335,9 +335,9 @@ func queueFailedUpload(
 		printError("the server can't be reached, and queueing failed: " + err.Error())
 		return "", 1
 	}
-	printWarn(fmt.Sprintf("%s can't be reached. %s is queued and goes out "+
-		"once it answers (wcp queue).", shortName(host), name))
-	return "queued", 0
+	printWarn(fmt.Sprintf("%s can't be reached. Queued; it will be sent later.",
+		shortName(host)))
+	return "", 0
 }
 
 // emitWcpHostResult builds the printed line for a wcp-host upload.

@@ -247,7 +247,7 @@ func createInboxKeys(
 	if err != nil {
 		return backend.PostKeys{}, err
 	}
-	printInfo("Your inbox is set up. Others can now wcp post " + user + " <file>.")
+	printInfo("Your inbox is set up.")
 	return keys, nil
 }
 
@@ -272,7 +272,6 @@ func listInbox(
 		fmt.Printf("  %-4s from %-10s %s  %7s  %s\n", row.ID, row.From, fitName(name),
 			humanSize(int(size)), row.SentAt.Local().Format("2006-01-02 15:04"))
 	}
-	printInfo("Open one with wcp inbox <n>; delete with wcp inbox rm <n>.")
 	return 0
 }
 

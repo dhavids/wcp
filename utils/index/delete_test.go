@@ -43,3 +43,14 @@ func TestDeleteFreesEachKind(t *testing.T) {
 		t.Fatalf("deleted %s was handed out again", perm)
 	}
 }
+
+func TestDeleteOldCapitalCode(t *testing.T) {
+	s := newTestStore(t)
+	old := permanentData{NextN: 1, Entries: map[string]Entry{"P0": {}}}
+	if err := s.saveJSON("alice", permanentFile, &old); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.Delete("alice", "P0"); !ok || err != nil {
+		t.Fatalf("Delete(P0) = %v, %v", ok, err)
+	}
+}

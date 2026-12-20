@@ -38,7 +38,7 @@ func runRm(args []string) int {
 
 	host, err := config.ReadStoredHost()
 	if err != nil || host == "" {
-		printError("no wcp-host endpoint configured — run wcp join first")
+		printError("Not signed in to a server. Run wcp join <line> first.")
 		return 1
 	}
 	user, token, err := requireStoredLogin()
@@ -63,13 +63,13 @@ func runRm(args []string) int {
 		cancel()
 		switch {
 		case errors.Is(err, backend.ErrNotFound):
-			printError(fmt.Sprintf("there is no %s on this server", c))
+			printMiss(fmt.Sprintf("%q", c))
 			failed++
 		case err != nil:
 			printError(err.Error())
 			failed++
 		default:
-			printInfo("deleted " + c)
+			printInfo("Deleted " + c + ".")
 		}
 	}
 	if failed > 0 {

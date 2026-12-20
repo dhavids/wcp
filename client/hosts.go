@@ -23,7 +23,7 @@ func runHosts(args []string) int {
 		return 1
 	}
 	if len(profiles) == 0 {
-		printInfo("not signed in to any server — run wcp join <line>")
+		printInfo("Not signed in to any server.")
 		return 0
 	}
 	for _, p := range profiles {
@@ -58,8 +58,7 @@ func runSwitch(args []string) int {
 		printError(err.Error())
 		return 1
 	}
-	printInfo(fmt.Sprintf("now using %s (%s @ %s); wcpc, wcpp and the hotkeys "+
-		"use it too", serverName(p.Host, profiles), p.User, p.Host))
+	printInfo(fmt.Sprintf("Now using %s for wcp.", serverName(p.Host, profiles)))
 	return 0
 }
 
@@ -76,7 +75,7 @@ func runLeave(args []string) int {
 		return 1
 	}
 	if len(profiles) == 0 {
-		printInfo("not signed in to any server")
+		printInfo("Not signed in to any server.")
 		return 0
 	}
 	target := strconv.Itoa(active)
@@ -92,8 +91,7 @@ func runLeave(args []string) int {
 		printError(err.Error())
 		return 1
 	}
-	printInfo(fmt.Sprintf("signed out of %s (%s @ %s)",
-		serverName(p.Host, profiles), p.User, p.Host))
+	printInfo(fmt.Sprintf("Signed out of %s.", serverName(p.Host, profiles)))
 
 	if p.N != active {
 		return 0
@@ -106,7 +104,7 @@ func runLeave(args []string) int {
 			printError(err.Error())
 			return 1
 		}
-		printInfo("now using " + serverName(next.Host, profiles))
+		printInfo("Now using " + serverName(next.Host, profiles) + ".")
 		return 0
 	}
 	return 0

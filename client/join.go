@@ -160,8 +160,7 @@ func runJoin(args []string) int {
 	}
 	printInfo(fmt.Sprintf("signed in as %s on %s", user, bundle.Host))
 	if signedInToSeveral() {
-		printInfo("this device now has more than one server: wcp hosts lists " +
-			"them, wcp switch picks one")
+		printInfo("Added. wcp hosts lists your servers.")
 	}
 	return checkLogin(bundle.User, bundle.Token)
 }

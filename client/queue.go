@@ -120,15 +120,13 @@ func listQueue() int {
 		return 1
 	}
 	if len(waiting) == 0 {
-		printInfo("no uploads are waiting")
+		printInfo("No uploads are waiting.")
 		return 0
 	}
 	for i, q := range waiting {
 		fmt.Printf("%d  %-28s %-10s %s @ %s, queued %s\n", i+1, fitName(q.Name), q.Mode,
 			q.User, q.Host, q.Queued.Local().Format("2006-01-02 15:04"))
 	}
-	printInfo("they go out by themselves once their server answers; " +
-		"wcp queue send tries now, wcp queue drop <n|all> discards")
 	return 0
 }
 
@@ -240,7 +238,7 @@ func dropQueue(which string) int {
 		}
 	}
 	if dropped == 0 {
-		printError("nothing matches " + which + " (wcp queue lists them)")
+		printError("No queued upload " + which + ".")
 		return 1
 	}
 	return 0

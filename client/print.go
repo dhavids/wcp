@@ -19,6 +19,9 @@ import (
 var lastErrorMsg string
 
 func printInfo(msg string) {
+	if msg == "" {
+		return
+	}
 	fmt.Fprintln(os.Stdout, msg)
 	rtlog.Note(msg)
 }
