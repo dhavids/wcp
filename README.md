@@ -176,11 +176,28 @@ that address or the machine can't be reached at all.
 
 ### A public server
 
-To reach the server from anywhere (a VPS, or a home box behind a
-Cloudflare Tunnel), `setup.sh` installs it as a system service or a
-Docker container; see `setup.sh --help`. Manage it with the same
-`wcp add` / `wcp admin` on that machine, passing the public address
-with `--host` so join lines use it.
+To reach the server from anywhere, `setup.sh` installs it as a system
+service or a Docker container and publishes it through a Cloudflare
+Tunnel, so nothing is opened on the firewall:
+
+```
+sudo bash setup.sh --mode docker --public-host wcp.example.com
+```
+
+The tunnel comes from one of two places:
+
+- **The [server](https://github.com/dhavids/server) repo** (default):
+  setup uses your `~/server` checkout (updating it), or clones one into
+  `/opt/wcp/server`. The first run on a box prints a Cloudflare login
+  link; after that it adds the hostname and its DNS record itself.
+- **A tunnel made in the Cloudflare dashboard:** add
+  `--cloudflare-token -` and paste the tunnel's token. Then give the
+  tunnel the public hostname in the dashboard, with the service
+  `http://127.0.0.1:8081`.
+
+Manage the server with the same `wcp add` / `wcp admin` on that
+machine, passing the public address with `--host` so join lines use
+it. Through Cloudflare an upload can be up to about 75 MB.
 
 ## Common Commands
 

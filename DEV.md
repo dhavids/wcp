@@ -16,7 +16,7 @@ doesn't need separate manual prep per style:
 | Style | `-network` value | What it needs |
 |---|---|---|
 | Tailscale only | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `-network tailscale` checks both and binds `-addr` to the tailnet IP automatically. No VPS/domain/deploy.sh involved. |
-| Subdomain (real domain) | `domain` | Forces `-mode docker` (bare metal domain exposure isn't supported) and does nothing else locally — the actual dependency (`cloudflared`, the shared tunnel) lives on the **VPS**, wired by `deploy.sh` in step 4, not here. |
+| Subdomain (real domain) | `domain` | Forces `-mode docker` (bare metal domain exposure isn't supported). The tunnel itself is `setup.sh --public-host`'s job (step 4). |
 
 Leave `-network` unset to skip all of this and set `-addr` by hand —
 useful for a dev box that isn't actually being exposed yet.
@@ -103,56 +103,40 @@ device, `wcp invite` prints a line for the next one, `wcp invite
 --web` a link for a browser. Older installs may still have the
 `swcp` script `--setup` used to write; it keeps working.
 
-## 4. VPS wiring (public exposure, domain style only)
+## 4. Public exposure (Cloudflare Tunnel)
 
-Skip this entirely for the `tailscale` style from step 1 —
-only the `domain` style (subdomain, a real public hostname) needs
-anything from this section.
-
-Run `deploy.sh` on the **VPS** (not the box running `server`), as the
-same `tunnel` user and under the same hardening checks `vps/update.sh`
-uses for `guac`/`derp` in the `server` repo. Two copies exist, same
-script: our own deployment uses the one bundled straight into that
-repo at `server/wcp/deploy.sh` (no flag needed, resolves its own path
-like `vps/update.sh` does); `wcp/deploy.sh` in *this* repo is the
-portable copy for anyone who doesn't have that exact layout, taking
-`--server-repo` to say where it is.
-
-```
-sudo bash server/wcp/deploy.sh --host-ip <this box's tailscale ip> -d <domain>
-```
-
-- Writes the `cloudflared` ingress fragment pointing at
-  `<tailscale-ip>:8081`, routes DNS for `<subdomain>.<domain>`
-  (`-s`, default `wcp`), and reconfigures the shared tunnel — mirrors
-  `vps/update.sh`'s role for `guac`/`derp`.
-- VPS-only: it never touches the box the server itself runs on.
-  Bringing the server up (step 2) and exposing it publicly (this
-  step) are two separate, independent actions.
-- Needs that repo's shared tunnel already brought up
-  (`derp/setup.sh --prepare`) — `deploy.sh` reuses its
-  `cloudflared`/DNS tooling rather than its own copy.
-
-### A box with its own tunnel
-
-A box set up with the `server` repo's `srv/setup.sh` runs its own
-tunnel, so wcp stays on `127.0.0.1` and everything runs on that box:
+Only for a public hostname; the `tailscale` style skips this. The box
+runs its own tunnel, wcp stays on `127.0.0.1`, and `setup.sh` does the
+wiring in its `tunnel` step:
 
 ```
 sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
     --data-dir /srv/wcp-data --tailnet-port 8443 --public-host wcp.example.com
-sudo bash deploy.sh --local --host wcp.example.com
 ```
 
+- **Server repo route** (default): uses `--server-repo DIR`, else the
+  admin's `~/server` (`git pull --ff-only` as its owner), else clones
+  `dhavids/server` into `/opt/wcp/server` and keeps it there for later
+  runs. Writes `wcp/cloudflared.ingress.<name>.yml` (dropping any other
+  wcp fragment on the box), runs `cloudflared/reconfigure.sh`, or
+  `start.sh -t <hostname> -s wcp` on a box with no tunnel yet (prints a
+  Cloudflare login link once), then `cloudflared tunnel route dns`.
+- **Token route** (`--cloudflare-token <t>`, or `-` to paste it): for a
+  tunnel made in the Cloudflare dashboard. Installs cloudflared from its
+  release `.deb` if needed and runs `cloudflared service install <t>`;
+  the hostname → `http://127.0.0.1:8081` mapping is set in the
+  dashboard. Refused on a box that already runs a cloudflared service.
 - `--data-dir` mounts a plain folder instead of a Docker volume, so a
   backup can copy it. Setup gives it to the image's user (uid 1000).
 - `--tailnet-port` serves wcp to the tailnet with Tailscale Serve, which
-  skips the tunnel's 100 MB request cap. Port 443 stays free for the
-  box's own front page.
-- `deploy.sh --local` writes the ingress fragment for `127.0.0.1:8081`,
-  routes DNS to this box's tunnel and reloads it.
-- `setup.sh`'s `verify` step checks the local address, the tailnet name
-  and the public name.
+  skips the tunnel's 100 MB request cap.
+- `verify` checks the local address, the tailnet name and the public
+  name; the public check resolves through Cloudflare's DNS over HTTPS
+  and retries for a minute, since a fresh record may not resolve yet.
+
+The older layout, where the tunnel ran on a VPS and `deploy.sh` there
+pointed it at the box's Tailscale IP, still works but is no longer the
+default.
 
 ## 5. Cutting a release
 
@@ -247,7 +231,7 @@ bash setup.sh --beta ...                  # server binary and image
 ## 6. Final check
 
 Confirm retrieval works through whichever path you set up — directly
-over the tailnet, by raw public IP, or through the domain — before
+over the tailnet or through the domain — before
 calling the deploy done:
 
 ```
