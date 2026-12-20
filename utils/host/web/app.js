@@ -77,7 +77,7 @@
     const last = parts[parts.length - 1];
     const dash = last.indexOf("-");
     const code = last.slice(0, dash), key = dash > 0 ? last.slice(dash + 1) : "";
-    if (!/^j[0-9a-z]{5}$/.test(code) || !key) return null;
+    if (!/^j[0-9a-z]{5,6}$/.test(code) || !key) return null;
     return { user: parts[parts.length - 2], code, key };
   }
 

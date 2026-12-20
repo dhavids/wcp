@@ -177,14 +177,28 @@ func parseAdminTarget(args []string) ([]string, adminTarget, error) {
 	}
 	if target.container != "" || target.dataDir != "" {
 		if target.dataDir != "" {
-			own, _ := hostDataDir()
-			target.system = target.dataDir != own
+			target.system = !canWriteDir(target.dataDir)
 		}
 		return rest, target, target.check()
 	}
 	found, err := findAdminTarget()
 	found.host = target.host
 	return rest, found, err
+}
+
+// canWriteDir reports whether this user can write in dir; a folder not
+// made yet counts as theirs.
+func canWriteDir(dir string) bool {
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return true
+	}
+	probe, err := os.CreateTemp(dir, ".wcp-write-check-*")
+	if err != nil {
+		return false
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+	return true
 }
 
 // findAdminTarget looks for a running Docker container named wcp, then
