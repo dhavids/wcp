@@ -16,6 +16,10 @@ import (
 	"wcp/utils/rtlog"
 )
 
+// formSlack is how much of an upload request can be form fields and
+// a label rather than the file itself.
+const formSlack = 64 << 10
+
 // maxUploadBytes is wcp-host's per-upload cap (750MB).
 const maxUploadBytes = 750 << 20
 
@@ -68,6 +72,23 @@ func (a *api) routes(mux *http.ServeMux) {
 // names (buffer/permanent/temp), returning the assigned code as the
 // plain-text body and nothing else.
 func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
+	// The user is a form field, so find the token's owner first: an
+	// upload with no valid token is refused before its body is read
+	owner, ok := a.store.TokenOwner(bearerToken(r))
+	if !ok {
+		a.missed(r)
+		http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
+		return
+	}
+	// The form around the file (fields, a label) is under formSlack;
+	// the exact check on the file's own size follows below
+	if r.ContentLength > formSlack {
+		if err := a.checkQuota(owner, r.ContentLength-formSlack); err != nil {
+			http.Error(w, err.Error(), http.StatusInsufficientStorage)
+			return
+		}
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		var tooBig *http.MaxBytesError
@@ -85,7 +106,9 @@ func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !a.authorized(w, r, user) {
+	if user != owner {
+		a.missed(r)
+		http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 		return
 	}
 
@@ -341,13 +364,18 @@ func writeCheckList(w http.ResponseWriter, list []index.CodeEntry) {
 // authorized reports whether r carries user's token as
 // "Authorization: Bearer <token>", replying 401 when it doesn't.
 func (a *api) authorized(w http.ResponseWriter, r *http.Request, user string) bool {
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if a.store.CheckToken(user, token) {
+	if a.store.CheckToken(user, bearerToken(r)) {
 		return true
 	}
 	a.missed(r)
 	http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 	return false
+}
+
+// bearerToken returns the request's access token, "" when it has none.
+func bearerToken(r *http.Request) string {
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return token
 }
 
 func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {

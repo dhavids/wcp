@@ -338,3 +338,33 @@ func TestDeleteRemovesCode(t *testing.T) {
 		t.Fatalf("second delete: status %d", got)
 	}
 }
+
+func TestUploadRefusedWithoutAValidToken(t *testing.T) {
+	a := newTestAPI(t)
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	req := uploadRequest("alice", "temp", "", "no token")
+	if rec := doAnonymous(t, mux, req); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no token: status %d, want 401", rec.Code)
+	}
+	req = uploadRequest("alice", "temp", "", "wrong token")
+	req.Header.Set("Authorization", "Bearer not-a-token")
+	if rec := doAnonymous(t, mux, req); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: status %d, want 401", rec.Code)
+	}
+}
+
+func TestUploadRefusedForAnotherUser(t *testing.T) {
+	a := newTestAPI(t)
+	if err := a.store.CreateUser("bobby"); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	rec := doRequest(t, mux, uploadRequest("bobby", "temp", "", "into bobby's"))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("alice's token for bobby: status %d, want 401", rec.Code)
+	}
+}
