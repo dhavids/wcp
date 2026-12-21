@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -250,20 +251,24 @@ func bufferCmdName(f *Flags) string {
 // clipboard text is itself a path to a real file (e.g. the user
 // copied a filepath on purpose), upload the file it names instead of
 // the literal path string — that's the documented way to get a file
-// into -c/the copy hotkey, since it doesn't read actual binary/file
-// clipboard data directly.
+// into -c/the copy hotkey. A clipboard image goes up as clipboard.png.
 func runPasteUpload(f *Flags) int {
 	if len(f.Args) > 0 {
 		printError("-c/--clipboard takes no arguments (it uploads the clipboard)")
 		return 1
 	}
 	text, err := clipboard.Paste()
-	if err != nil {
-		printError("-c could not read the clipboard; " + clipboard.Hint())
-		return 1
-	}
-	if text == "" {
-		printError("-c: the clipboard holds no text")
+	if err != nil || text == "" {
+		// No text: a screenshot or copied picture goes up as a PNG file
+		image, imageErr := clipboard.PasteImage()
+		if len(image) > 0 {
+			return uploadBytes(f, image, "clipboard.png")
+		}
+		if err != nil || errors.Is(imageErr, clipboard.ErrNoTool) {
+			printError("-c could not read the clipboard; " + clipboard.Hint())
+			return 1
+		}
+		printError("-c: the clipboard holds no text or image")
 		return 1
 	}
 	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {

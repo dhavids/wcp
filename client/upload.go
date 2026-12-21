@@ -122,6 +122,35 @@ func uploadFile(f *Flags, path string) int {
 	return 0
 }
 
+// uploadBytes uploads data as a file called name, holding it to the
+// same size limits as a file on disk.
+func uploadBytes(f *Flags, data []byte, name string) int {
+	cfg, err := resolveUploadConfig(f)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	size := len(data)
+	if cfg.encrypt && size > maxEncSize && !f.Force {
+		printError(fmt.Sprintf(
+			"%s is %s, over the %s encrypted limit — pass -f to raise it to %s, "+
+				"or -u to upload it unencrypted",
+			name, humanSize(size), humanSize(maxEncSize), humanSize(maxForceSize)))
+		return 1
+	}
+	if cfg.encrypt && size > maxForceSize {
+		printError(fmt.Sprintf("-f cannot encrypt it - %s is over the %s encrypted limit",
+			humanSize(size), humanSize(maxForceSize)))
+		return 1
+	}
+	emitted, exitCode := runUploadWithConfig(f, cfg, bytes.NewReader(data), name, name)
+	if exitCode != 0 {
+		return exitCode
+	}
+	printInfo(emitted)
+	return 0
+}
+
 // uploadStdin uploads raw stdin bytes (no wcp-name header, matching the
 // bash stdin path).
 func uploadStdin(f *Flags, data io.Reader) int {

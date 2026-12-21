@@ -72,6 +72,21 @@ function Install-Binary($workDir, $asset) {
     Write-Info "installed wcp.exe + $($Aliases -join ', ') to $InstallDir"
 }
 
+# Install-Windowed fetches wcpw.exe, the windowed build the hotkey daemon
+# runs from so Windows opens no terminal for it. Releases before v0.1.3
+# don't have one, and wcp works without it.
+function Install-Windowed($tag, $workDir) {
+    $asset = "wcpw_windows_amd64.exe"
+    try {
+        Invoke-WebRequest -Uri "https://github.com/$Repo/releases/download/$tag/$asset" `
+            -OutFile "$workDir\$asset"
+        Test-Checksum $workDir $asset
+        Copy-Item -Path "$workDir\$asset" -Destination "$InstallDir\wcpw.exe" -Force
+    } catch {
+        Write-Info "skipped wcpw.exe ($($_.Exception.Message)) - the hotkey daemon runs from wcp.exe"
+    }
+}
+
 function Add-ToUserPath {
     # $env:Path is machine+user combined — read/write the User value
     # directly so this doesn't silently drop the machine-level PATH.
@@ -91,6 +106,7 @@ try {
     $asset = Get-Release $tag $workDir
     Test-Checksum $workDir $asset
     Install-Binary $workDir $asset
+    Install-Windowed $tag $workDir
     Add-ToUserPath
 } finally {
     Remove-Item -Recurse -Force $workDir -ErrorAction SilentlyContinue

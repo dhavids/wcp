@@ -163,7 +163,9 @@ default; one command promotes `dev` into `main`, pushes both, then tags
 
 - The pushed tag starts `.github/workflows/release.yml`, which builds
   `wcp_<os>_<arch>` for linux/darwin (amd64+arm64) and windows/amd64,
-  `wcp-server_linux_<arch>` for amd64+arm64, all stamped with the tag
+  `wcpw_windows_amd64.exe` (the same client built with
+  `-H=windowsgui`, which the hotkey daemon runs from so Windows opens
+  no terminal for it), `wcp-server_linux_<arch>` for amd64+arm64, all stamped with the tag
   (`--version`), writes `checksums.txt` and publishes the release. It
   also pushes `ghcr.io/dhavids/wcp-server:<tag>` and `:latest` for
   amd64+arm64.
@@ -192,7 +194,8 @@ prints the `sudo launchctl kickstart` command unless run as root).
 
 To test an update before publishing a release, serve a folder holding
 `tag` (the version to offer), `checksums.txt` (`sha256sum` output) and
-the `wcp_<os>_<arch>[.exe]` binaries, built with
+the `wcp_<os>_<arch>[.exe]` binaries (and `wcpw_windows_amd64.exe` for
+Windows), built with
 `-ldflags "-X main.version=<tag>"`, then:
 
 ```

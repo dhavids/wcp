@@ -1,8 +1,7 @@
 // Package clipboard reads and writes the OS clipboard by shelling out to
-// the same tools the bash/PowerShell clients already document —
-// pbcopy/pbpaste, wl-copy/wl-paste, xclip, xsel, and Get-Clipboard on
-// Windows — rather than a cgo clipboard binding. Windows copies text
-// through its own API.
+// the desktop's own tools — pbcopy/pbpaste, wl-copy/wl-paste, xclip and
+// xsel — rather than a cgo clipboard binding. Windows goes through its
+// clipboard API directly, which is far quicker than starting PowerShell.
 package clipboard
 
 import (
@@ -42,11 +41,7 @@ func Paste() (string, error) {
 	var text string
 	var err error
 	if runtime.GOOS == "windows" {
-		text, err = runCapture(
-			"powershell", []string{"-NoProfile", "-Command",
-				"[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; " +
-					"Get-Clipboard -Raw"},
-		)
+		text, err = pasteText()
 	} else {
 		text, err = pastePOSIX()
 	}

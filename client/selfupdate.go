@@ -34,6 +34,10 @@ var version = "dev"
 // --uninstall need to touch exactly these.
 var aliasNames = []string{"wcpc", "wcpp", "wcpv"}
 
+// windowlessName is the windowed build of wcp, shipped with each release,
+// that the Windows hotkey daemon runs from.
+const windowlessName = "wcpw.exe"
+
 // selfUpdateFromRelease is --update's path when run as the already-
 // installed binary (no local repo in sight): check the latest GitHub
 // release, download the matching asset, verify it, and swap it in —
@@ -101,6 +105,7 @@ func selfUpdateFromRelease(installedReal string, beta bool) int {
 		return 1
 	}
 	refreshAliases(filepath.Dir(installedReal))
+	updateWindowed(base, workdir, checksumsPath, filepath.Dir(installedReal))
 	printInfo("updated to " + tag + ": " + installedReal)
 	restartAfterUpdate(installedReal)
 	return 0
@@ -122,6 +127,31 @@ func refreshAliases(installDir string) {
 		if err := copyExecutable(wcpExe, dst); err != nil {
 			printWarn(fmt.Sprintf("could not refresh %s: %s", dst, err))
 		}
+	}
+}
+
+// updateWindowed swaps in the release's wcpw.exe, the windowed build the
+// Windows hotkey daemon runs from. When that fails the old copy is moved
+// aside, so the daemon runs from the new wcp.exe rather than an old wcp.
+func updateWindowed(base, workdir, checksumsPath, installDir string) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	asset := fmt.Sprintf("wcpw_windows_%s.exe", runtime.GOARCH)
+	path := filepath.Join(workdir, asset)
+	dst := filepath.Join(installDir, windowlessName)
+	err := downloadFile(base+"/"+asset, path)
+	if err == nil {
+		err = verifyChecksum(path, checksumsPath, asset)
+	}
+	if err == nil {
+		err = copyExecutable(path, dst)
+	}
+	if err != nil {
+		os.Remove(dst + ".old")
+		os.Rename(dst, dst+".old")
+		printWarn("skipped " + windowlessName + " (" + err.Error() +
+			") — the hotkey daemon runs from wcp.exe")
 	}
 }
 

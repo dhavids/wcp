@@ -3,9 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/binary"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,12 +41,6 @@ const (
 
 	runKeyPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 	runKeyName = "wcp-hotkey"
-
-	// windowlessName is the copy of wcp.exe the hotkey daemon runs from.
-	windowlessName = "wcpw.exe"
-	// peSubsystemGUI marks an exe as a windowed app, which Windows starts
-	// without a console.
-	peSubsystemGUI = 2
 )
 
 // point and msg mirror the Win32 POINT/MSG structs exactly (natural
@@ -93,60 +84,27 @@ func installAutostart(execPath string) error {
 	return k.SetStringValue(runKeyName, autostartCommand(exe))
 }
 
-// daemonExe writes wcpw.exe beside exePath, the same program marked as a
-// windowed app so Windows opens no terminal for the daemon, and points an
-// existing autostart entry at it.
+// daemonExe is wcpw.exe beside exePath when the install put it there: the
+// release's windowed build of wcp, which Windows starts without a
+// terminal. Without it the daemon runs from exePath itself, started with
+// no window (see dropConsole).
 func daemonExe(exePath string) (string, error) {
-	data, err := os.ReadFile(exePath)
-	if err != nil {
-		return "", err
-	}
-	if err := markWindowed(data); err != nil {
-		return "", fmt.Errorf("%s: %w", exePath, err)
-	}
 	path := filepath.Join(filepath.Dir(exePath), windowlessName)
-	if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, data) {
-		if err := replaceExe(path, data); err != nil {
-			return "", err
-		}
+	if _, err := os.Stat(path); err != nil {
+		path = exePath
 	}
 	repointAutostart(path)
 	return path, nil
 }
 
-// markWindowed sets the subsystem in exe's PE header to a windowed app,
-// as go build -ldflags=-H=windowsgui would.
-func markWindowed(exe []byte) error {
-	if len(exe) < 0x40 {
-		return errors.New("not a Windows executable")
-	}
-	pe := int(binary.LittleEndian.Uint32(exe[0x3c:]))
-	// The subsystem sits after the 4-byte signature, the 20-byte file
-	// header and 68 bytes of the optional header, in PE32 and PE32+ alike
-	at := pe + 4 + 20 + 68
-	if at+2 > len(exe) || string(exe[pe:pe+4]) != "PE\x00\x00" {
-		return errors.New("not a Windows executable")
-	}
-	binary.LittleEndian.PutUint16(exe[at:], peSubsystemGUI)
-	return nil
+// dropConsole closes the terminal Windows opens when autostart runs the
+// daemon from wcp.exe, a console program.
+func dropConsole() {
+	procFreeConsole.Call()
 }
 
-// replaceExe writes data to path, moving a running copy aside first since
-// Windows can rename a running exe but not overwrite it.
-func replaceExe(path string, data []byte) error {
-	if err := os.WriteFile(path+".new", data, 0o755); err != nil {
-		return err
-	}
-	os.Remove(path + ".old")
-	if err := os.Rename(path, path+".old"); err != nil && !os.IsNotExist(err) {
-		os.Remove(path + ".new")
-		return err
-	}
-	return os.Rename(path+".new", path)
-}
-
-// repointAutostart updates an autostart entry left by an older wcp, which
-// started the daemon from the console exe.
+// repointAutostart points an existing autostart entry at exe, so it
+// follows wcpw.exe arriving with an update or going missing.
 func repointAutostart(exe string) {
 	k, err := registry.OpenKey(
 		registry.CURRENT_USER, runKeyPath, registry.QUERY_VALUE|registry.SET_VALUE,

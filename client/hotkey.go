@@ -28,6 +28,10 @@ const (
 	actionAll   = "all"
 )
 
+// healGap is how long maybeHealHotkeyDaemon waits between attempts to
+// start a daemon that isn't running.
+const healGap = 10 * time.Minute
+
 // hotkeyActions lists every action, in the order wcp get hotkey shows.
 var hotkeyActions = []string{actionCopy, actionClip, actionPaste}
 
@@ -54,7 +58,9 @@ func errNotSupported(reason string) error {
 // running (crashed, killed, autostart didn't fire after a reboot,
 // ...). Called from every ordinary wcp/wcpc/wcpp/wcpv invocation, so
 // `wcp set hotkey <action> off` is the only way to stop it for good —
-// anything else just gets it going again next time wcp runs.
+// anything else just gets it going again next time wcp runs. It tries
+// at most once every healGap, so a daemon that can't start (blocked by
+// antivirus, say) doesn't slow every command, and says why once.
 func maybeHealHotkeyDaemon() {
 	combos, err := enabledCombos()
 	if err != nil || len(combos) == 0 {
@@ -67,11 +73,25 @@ func maybeHealHotkeyDaemon() {
 	if _, err := os.Stat(hotkeyStoppedPath()); err == nil {
 		return
 	}
+	info, err := os.Stat(hotkeyHealPath())
+	if err == nil && time.Since(info.ModTime()) < healGap {
+		return
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return
 	}
-	startDaemonBackground(exePath)
+	why := ""
+	if err := startDaemonBackground(exePath); err != nil {
+		why = err.Error()
+	}
+	before, _ := os.ReadFile(hotkeyHealPath())
+	os.MkdirAll(hotkeyStateDir(), 0o700)
+	os.WriteFile(hotkeyHealPath(), []byte(why), 0o600)
+	if why != "" && why != string(before) {
+		printWarn("the hotkey daemon could not start: " + why + " — wcp tries " +
+			"again every 10 minutes; wcp set hotkey all off stops it")
+	}
 }
 
 // daemonRunning reports whether the pid recorded by the last
@@ -114,6 +134,7 @@ func runHotkeyVerb(verb string, rest []string) int {
 // a log file first, since it normally runs with nothing attached.
 func runHotkeyDaemonMode() int {
 	isHotkeyDaemon = true
+	dropConsole()
 	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
 	if f, err := os.OpenFile(hotkeyLogPath(), flags, 0o600); err == nil {
 		os.Stdout = f
@@ -449,6 +470,7 @@ func describeCombos(combos map[string]hotkey.Combo) string {
 // the latest combo set; installs/removes autostart to match.
 func restartDaemonForCurrentState() error {
 	stopRunningDaemon()
+	os.Remove(hotkeyHealPath())
 
 	combos, err := enabledCombos()
 	if err != nil {
@@ -486,6 +508,12 @@ func hotkeyLogPath() string {
 	return filepath.Join(hotkeyStateDir(), "hotkey.log")
 }
 
+// hotkeyHealPath records when maybeHealHotkeyDaemon last started the
+// daemon, holding why it failed if it did.
+func hotkeyHealPath() string {
+	return filepath.Join(hotkeyStateDir(), "hotkey.heal")
+}
+
 // hotkeyStoppedPath marks the daemon as stopped by wcp stop client.
 func hotkeyStoppedPath() string {
 	return filepath.Join(hotkeyStateDir(), "hotkey.stopped")
@@ -501,6 +529,7 @@ func startDaemonBackground(exePath string) error {
 		return err
 	}
 	cmd := exec.Command(exe, "--hotkey-daemon")
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
