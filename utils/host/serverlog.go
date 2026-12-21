@@ -79,12 +79,14 @@ func flushTalliesEvery(log *rtlog.ServerLog) {
 // logged by handleUpload, which knows the mode and code.
 func (a *api) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		if sw.status == 0 {
 			sw.status = http.StatusOK
 		}
 		a.logRequest(r, sw)
+		a.logDebug(r, sw, start)
 	})
 }
 

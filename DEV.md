@@ -300,7 +300,7 @@ wcp <code>
 ```
 
 Once the basic round trip works on each, also exercise `wcpc`/`wcpp`/
-`wcpv` against the real OS clipboard, `wcp set hotkey copy|paste on`,
+`wcpv` against the real OS clipboard, `wcp set hotkey all on`,
 and (once a real release exists) `wcp --update`/`wcp --uninstall`.
 
 This session has no shell access to any of these VMs — every command
@@ -368,6 +368,13 @@ server --set-routes
     	the public https address, or none to clear it
   -tailnet string
     	the tailnet https address, or none to clear it
+
+server --set-debug
+    log every request with its time for a while
+  -data-dir string
+    	data directory (indexes + blobs) (default "/var/lib/wcp")
+  -for string
+    	how long to log every request with its time, e.g. 10m (at most 24h), or off
 
 server --setup
     generate bare metal or Docker install files

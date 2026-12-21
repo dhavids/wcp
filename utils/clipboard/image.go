@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // pngType is the clipboard type the Linux tools use for images.
@@ -40,6 +41,24 @@ var macPNG = regexp.MustCompile(`«data PNGf([0-9A-Fa-f]+)»`)
 // PasteImage returns the clipboard's image as PNG, or nil when it holds
 // none.
 func PasteImage() ([]byte, error) {
+	start := time.Now()
+	png, err := pasteImage()
+	debugStep("clipboard.paste_image", start, len(png), err)
+	return png, err
+}
+
+// CopyImage puts png on the clipboard as an image.
+func CopyImage(png []byte) error {
+	start := time.Now()
+	err := copyImage(png)
+	debugStep("clipboard.copy_image", start, len(png), err)
+	return err
+}
+
+// Helpers
+
+// pasteImage reads the clipboard's image with this system's tool.
+func pasteImage() ([]byte, error) {
 	switch {
 	case runtime.GOOS == "windows":
 		out, err := command("powershell", "-NoProfile", "-STA", "-Command",
@@ -70,8 +89,8 @@ func PasteImage() ([]byte, error) {
 	return nil, ErrNoTool
 }
 
-// CopyImage puts png on the clipboard as an image.
-func CopyImage(png []byte) error {
+// copyImage writes png to the clipboard with this system's tool.
+func copyImage(png []byte) error {
 	switch {
 	case runtime.GOOS == "windows":
 		cmd := command("powershell", "-NoProfile", "-STA", "-Command", winCopyImage)
@@ -90,8 +109,6 @@ func CopyImage(png []byte) error {
 	}
 	return ErrNoTool
 }
-
-// Helpers
 
 // pasteTyped reads the image/png entry when the clipboard's type list,
 // from listArgs, offers one.

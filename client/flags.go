@@ -85,6 +85,9 @@ Usage:
   wcp invite --web               print a link that signs a browser in
   wcp stop [server|client]       stop this machine's server, hotkey daemon,
                                  or both
+  wcp debug <time>|off           log each command's steps with their times
+                                 for a while (e.g. 10m, at most 24h)
+  wcp debug log [n] [-f]         print the debug log (-f keeps printing)
   wcpc [<file>]                  push the clipboard (text or an image), or a
                                  file, to your buffer
   wcpp | wcpv [<n> | <code>]     pull the buffer, an older push (2 to 5, or
@@ -150,13 +153,15 @@ Identity (no flags of their own):
   wcp set download-path <dir>   always save retrieved files here
   wcp get download-path         print the stored path (or the default)
   wcp clear download-path       forget it, back to the default
-  wcp set hotkey copy|paste on [combo]   enable a global hotkey (default
-                         ctrl+alt+c for copy, ctrl+alt+v for paste); copy
-                         uploads the clipboard, paste pulls the wcp-host
-                         buffer slot
-  wcp set hotkey copy|paste off          disable it
-  wcp get hotkey         print both actions' on/off state and combo
-  wcp clear hotkey       reset both combos to their defaults
+  wcp set hotkey copy|clip|paste on [combo]   enable a global hotkey
+                         (defaults: copy ctrl+alt+c, clip ctrl+alt+b, paste
+                         ctrl+alt+v); copy copies the selection and pushes
+                         it to the buffer, clip pushes the clipboard as it
+                         is, paste pulls the buffer onto the clipboard
+  wcp set hotkey copy|clip|paste off     disable it
+  wcp set hotkey all on|off              all three at once
+  wcp get hotkey         print each action's on/off state and combo
+  wcp clear hotkey       reset every combo to its default
   wcp get history [n]    show the last n logged commands (default 5)
 
 Env: WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1

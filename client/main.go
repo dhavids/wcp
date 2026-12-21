@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 	"unicode"
 
+	"wcp/utils/backend"
 	"wcp/utils/clipboard"
 	"wcp/utils/rtlog"
 )
@@ -25,7 +28,7 @@ var commandWords = map[string]bool{
 	"check": true, "serve": true, "add": true, "admin": true, "join": true,
 	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
 	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
-	"post": true, "inbox": true, "request": true,
+	"post": true, "inbox": true, "request": true, "debug": true,
 }
 
 func main() {
@@ -38,11 +41,17 @@ func main() {
 // busybox/toybox multiplex one binary under several names.
 func dispatch(args []string) int {
 	mode := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
+	backend.Agent = "wcp/" + version
+	start := time.Now()
+	rtlog.Debug("start", "mode", mode, "version", version, "os", runtime.GOOS)
 	if !isHotkeyDaemonArgs(args[1:]) && !targetsHotkeyVerb(args[1:]) {
 		maybeHealHotkeyDaemon()
+		rtlog.Debug("hotkey.heal", "ms", rtlog.Ms(start))
 	}
 	if len(args) < 2 || args[1] != "queue" {
+		queued := time.Now()
 		kickQueue()
+		rtlog.Debug("queue.kick", "ms", rtlog.Ms(queued))
 	}
 	switch mode {
 	case "wcpc":
@@ -95,6 +104,8 @@ func runWcp(args []string) int {
 			})
 		case "hosts":
 			return runHosts(args[1:])
+		case "debug":
+			return runDebug(args[1:])
 		case "share":
 			return rtlog.Track(entryPoint(), "share", args, func() int {
 				return runShare(args[1:])

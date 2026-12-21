@@ -34,6 +34,8 @@ const (
   routes [--public <url>] [--tailnet <url>]
                              show or record the addresses devices use;
                              none clears one
+  debug [<time> | off]       log every request with its time, e.g. for
+                             10m (at most 24h); wcp admin log shows them
 `
 )
 
@@ -75,6 +77,10 @@ func runAdmin(args []string) int {
 		return runAdminLog(target, rest)
 	case cmd == "routes" && validRouteArgs(rest):
 		return target.run("--set-routes", rest...)
+	case cmd == "debug" && len(rest) == 0:
+		return target.run("--set-debug")
+	case cmd == "debug" && len(rest) == 1:
+		return target.run("--set-debug", "-for", rest[0])
 	default:
 		fmt.Print(adminUsage)
 		return 2

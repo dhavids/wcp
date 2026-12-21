@@ -150,6 +150,8 @@ wcp admin users                  # users with their storage use and cap
 wcp admin reset alice            # new token + join line; signs out all of alice's devices
 wcp admin quota alice 2gb        # storage cap (default 1 GiB)
 wcp admin retention 7            # how many days temp codes last (default 1)
+wcp admin debug 10m              # log every request with its time for 10 minutes
+wcp admin log -f                 # watch the request log
 ```
 
 `wcp add` and `wcp admin` find the server by themselves: a Docker
@@ -173,6 +175,19 @@ starting with the machine.
 
 If a device can't get through, wcp says whether no server is running at
 that address or the machine can't be reached at all.
+
+### When wcp is slow
+
+```
+wcp debug 10m       # for 10 minutes, log each step's time
+wcpc                # ...do what is slow, from the terminal or a hotkey
+wcp debug log       # the steps: clipboard reads, the tailnet check, DNS,
+                    # connect, TLS, sending, the reply, the whole command
+wcp debug off       # stop early
+```
+
+The log keeps times, sizes and route names only, never text, keys or
+codes. On the server, `wcp admin debug 10m` does the same per request.
 
 ### A public server
 
@@ -274,8 +289,10 @@ wcpc                           # upload this machine's clipboard
 wcpv                           # on another machine: put it on the clipboard
 wcpp                           #   …or print it
 wcpv 2                         # the push before that (the last 5 are kept)
-wcp set hotkey copy on         # ctrl+alt+c runs wcpc
+wcp set hotkey copy on         # ctrl+alt+c copies the selection, then runs wcpc
+wcp set hotkey clip on         # ctrl+alt+b runs wcpc on the clipboard as it is
 wcp set hotkey paste on        # ctrl+alt+v runs wcpp
+wcp set hotkey all on          # all three (all off turns them off)
 ```
 
 Every command and option: `wcp -h`, or [COMMANDS.md](COMMANDS.md).

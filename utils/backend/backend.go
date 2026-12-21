@@ -95,7 +95,7 @@ func client(maxTime time.Duration) *http.Client {
 	}
 	return &http.Client{
 		Timeout:   maxTime,
-		Transport: &http.Transport{DialContext: dial},
+		Transport: debugTransport{&http.Transport{DialContext: dial}},
 	}
 }
 

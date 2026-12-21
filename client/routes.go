@@ -10,6 +10,7 @@ import (
 
 	"wcp/utils/backend"
 	"wcp/utils/config"
+	"wcp/utils/rtlog"
 )
 
 const (
@@ -125,10 +126,13 @@ func tailnetAnswers(tailnet string) bool {
 			keep = tailnetSeenTime
 		}
 		if time.Since(time.Unix(at, 0)) < keep {
+			rtlog.Debug("route.tailnet", "answers", seen, "cached", true)
 			return seen
 		}
 	}
+	start := time.Now()
 	seen := backend.Reachable(tailnet)
+	rtlog.Debug("route.tailnet", "answers", seen, "cached", false, "ms", rtlog.Ms(start))
 	word := "no"
 	if seen {
 		word = "yes"

@@ -49,6 +49,8 @@ func Run(args []string, buildVersion string) int {
 			return runShowLog(args[1:])
 		case "--set-routes":
 			return runSetRoutes(args[1:])
+		case "--set-debug":
+			return runSetDebug(args[1:])
 		case "--setup":
 			return runSetup(args[1:])
 		case "--version":

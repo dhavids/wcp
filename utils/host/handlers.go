@@ -39,6 +39,7 @@ type api struct {
 	dataDir string
 	guesses guessLimiter
 	log     *rtlog.ServerLog
+	debug   debugState
 }
 
 // checkRow is one line of a `wcp check` listing.

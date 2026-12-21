@@ -73,7 +73,7 @@ func stopClient() int {
 		return 1
 	}
 	printInfo("stopped the hotkey daemon — it starts again at your next login, " +
-		"or with wcp set hotkey copy|paste on")
+		"or with wcp set hotkey all on")
 	return 0
 }
 
