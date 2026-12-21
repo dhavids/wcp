@@ -432,6 +432,12 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 		return a.store.PermanentGet(user, code)
 	case "s":
 		return a.store.WebGet(user, code, time.Now())
+	case "b":
+		window, err := readRetention(a.dataDir)
+		if err != nil {
+			return index.Entry{}, false, err
+		}
+		return a.store.BufferAt(user, code, window, time.Now())
 	}
 	// Everything else a server issues is a temp code: a5, aa5, or t5
 	if !wcpcode.IsWcpHostCode(code) {
@@ -447,11 +453,11 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 func (a *api) listFor(user, kind string) ([]index.CodeEntry, error) {
 	switch kind {
 	case "buffer":
-		entry, ok, err := a.store.BufferGet(user)
-		if err != nil || !ok {
+		window, err := readRetention(a.dataDir)
+		if err != nil {
 			return nil, err
 		}
-		return []index.CodeEntry{{Code: "buffer", Entry: entry}}, nil
+		return a.store.BufferList(user, window, time.Now())
 	case "perm":
 		return a.store.PermanentList(user)
 	case "", "temp":

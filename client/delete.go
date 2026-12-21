@@ -14,7 +14,7 @@ import (
 )
 
 // rmUsage is rm's usage line.
-const rmUsage = "usage: wcp rm [-y] <code>... (a temp, p or s code, or buffer)"
+const rmUsage = "usage: wcp rm [-y] <code>... (a temp, p, s or b code, or buffer)"
 
 // runRm handles `wcp rm [-y] <code>...` — deletes the user's own
 // entries from the server, asking first for permanent ones unless -y.

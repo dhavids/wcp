@@ -85,8 +85,9 @@ Usage:
                                  or both
   wcpc [<file>]                  push the clipboard (text or an image), or a
                                  file, to your buffer
-  wcpp | wcpv [<code>]           pull the buffer (or a code); wcpv puts text
-                                 and images on the clipboard
+  wcpp | wcpv [<n> | <code>]     pull the buffer, an older push (2 to 5, or
+                                 b2 to b5) or a code; wcpv puts text and
+                                 images on the clipboard
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one

@@ -120,7 +120,7 @@ straight away and names the first.
 | `1a`, `1b`, … | temporary (1 day), the default | you |
 | `p0`, `p1`, … | permanent (`-p`) | you |
 | `s` + 5 characters | a share (`-w`), 24h, with its own throwaway key | anyone with the code and key |
-| buffer | the clipboard slot (`wcpc` / `wcpp` / `wcpv`) | you |
+| buffer, `b2`…`b5` | the clipboard (`wcpc` / `wcpp` / `wcpv`): the last push, then the 4 before it, kept for the temp days | you |
 
 A temporary code is the server's day, counted from 1 on its first
 upload, then that day's uploads as letters: `1a` and `1b` on the first
@@ -259,6 +259,7 @@ As a clipboard between machines:
 wcpc                           # upload this machine's clipboard
 wcpv                           # on another machine: put it on the clipboard
 wcpp                           #   …or print it
+wcpv 2                         # the push before that (the last 5 are kept)
 wcp set hotkey copy on         # ctrl+alt+c runs wcpc
 wcp set hotkey paste on        # ctrl+alt+v runs wcpp
 ```

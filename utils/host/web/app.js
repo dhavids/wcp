@@ -580,7 +580,7 @@
         className: "small quiet danger", textContent: "Delete" });
       deleteButton.onclick = () => removeEntry(row.code);
       const buttons = [openButton, deleteButton];
-      if (row.code !== "buffer") {
+      if (!/^(buffer|b\d)$/.test(row.code)) {
         const shareButton = el("button", { type: "button", className: "small quiet",
           textContent: "Share" });
         shareButton.onclick = () => shareEntry(row.code);

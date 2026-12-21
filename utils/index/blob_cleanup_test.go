@@ -19,7 +19,7 @@ func writeFakeBlob(t *testing.T, dir, name string) string {
 	return path
 }
 
-func TestBufferOverwriteDeletesOldBlob(t *testing.T) {
+func TestBufferPushOutDeletesOldBlob(t *testing.T) {
 	dir := t.TempDir()
 	s := newTestStore(t)
 
@@ -29,10 +29,13 @@ func TestBufferOverwriteDeletesOldBlob(t *testing.T) {
 		t.Fatalf("BufferSet: %v", err)
 	}
 
-	newBlob := writeFakeBlob(t, dir, "new.blob")
-	newEntry := Entry{BlobRef: newBlob, UploadedAt: time.Now()}
-	if err := s.BufferSet("alice", newEntry); err != nil {
-		t.Fatalf("BufferSet: %v", err)
+	var newBlob string
+	for i := range bufferKept {
+		newBlob = writeFakeBlob(t, dir, "new"+string(rune('0'+i))+".blob")
+		newEntry := Entry{BlobRef: newBlob, UploadedAt: time.Now()}
+		if err := s.BufferSet("alice", newEntry); err != nil {
+			t.Fatalf("BufferSet: %v", err)
+		}
 	}
 
 	if _, err := os.Stat(oldBlob); !os.IsNotExist(err) {

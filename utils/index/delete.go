@@ -5,20 +5,15 @@ import "strings"
 // Public functions
 
 // Delete removes user's entry under code — a temp, permanent or share
-// code, or "buffer" — and frees its blob. ok is false when there was
+// code, "buffer" or b2 to b5 — and frees its blob. ok is false when there was
 // no such entry. A deleted p<n> number is never handed out again.
 func (s *Store) Delete(user, code string) (ok bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	switch {
-	case code == "buffer":
-		var data bufferData
-		if err := s.loadJSON(user, bufferFile, &data); err != nil || data.Entry == nil {
-			return false, err
-		}
-		removeBlob(data.Entry.BlobRef)
-		return true, s.saveJSON(user, bufferFile, &bufferData{})
+	case strings.HasPrefix(strings.ToLower(code), "b"):
+		return s.dropBufferPush(user, strings.ToLower(code))
 	// Codes from before codes were lowercase start with a capital
 	case strings.HasPrefix(strings.ToLower(code), "p"):
 		var data permanentData

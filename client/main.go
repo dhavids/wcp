@@ -392,8 +392,9 @@ func runWcpc(args []string) int {
 	return pushClipboardToWcpHostBuffer(f)
 }
 
-// runWcpp pulls the configured wcp-host server's buffer slot — the
-// counterpart to `wcpc`'s push — and prints it to stdout.
+// runWcpp pulls the configured wcp-host server's buffer — the
+// counterpart to `wcpc`'s push — and prints it to stdout. With a
+// number or code, it pulls that instead.
 func runWcpp(args []string) int {
 	f, err := ParseArgs(args)
 	if err != nil {
@@ -407,6 +408,9 @@ func runWcpp(args []string) int {
 	if f.Version {
 		fmt.Println(version)
 		return 0
+	}
+	if len(f.Args) > 0 && f.Args[0] != "1" {
+		return explicitRetrieve(f, bufferCode(f.Args[0]), "", f.OutFile, stdoutSink)
 	}
 	return retrieveWcpHostBuffer(f, stdoutSink)
 }
@@ -432,8 +436,17 @@ func runWcpv(args []string) int {
 		fmt.Println(version)
 		return 0
 	}
-	if len(f.Args) > 0 {
-		return explicitRetrieve(f, f.Args[0], "", f.OutFile, clipboardSink)
+	if len(f.Args) > 0 && f.Args[0] != "1" {
+		return explicitRetrieve(f, bufferCode(f.Args[0]), "", f.OutFile, clipboardSink)
 	}
 	return retrieveWcpHostBuffer(f, clipboardSink)
+}
+
+// bufferCode turns "2" to "5", an older buffer push, into its code b2
+// to b5; anything else is returned as given.
+func bufferCode(arg string) string {
+	if len(arg) == 1 && arg >= "2" && arg <= "5" {
+		return "b" + arg
+	}
+	return arg
 }

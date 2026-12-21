@@ -189,8 +189,9 @@ func printTempRows(
 	}
 }
 
-// printBufferRow prints what the buffer holds, or that it is empty.
-// Servers before v0.1.3 can't list the buffer, so it is left out there.
+// printBufferRow prints the buffer's pushes, newest first, or that it
+// is empty. Servers before v0.1.3 can't list the buffer, so it is left
+// out there.
 func printBufferRow(ctx context.Context, host, user, token, key string) {
 	rows, _, err := backend.CheckWcpHost(ctx, host, user, token, "buffer", "all", 0, 0)
 	if err != nil {
@@ -200,12 +201,15 @@ func printBufferRow(ctx context.Context, host, user, token, key string) {
 		fmt.Printf("  %-6s %s\n\n", "buffer", "empty")
 		return
 	}
-	when := rows[0].UploadedAt.Local()
-	shown := when.Format("2006-01-02 15:04")
-	if when.Format("2006-01-02") == time.Now().Format("2006-01-02") {
-		shown = when.Format("15:04")
+	today := time.Now().Format("2006-01-02")
+	for _, row := range rows {
+		when := row.UploadedAt.Local()
+		shown := when.Format("2006-01-02 15:04")
+		if when.Format("2006-01-02") == today {
+			shown = when.Format("15:04")
+		}
+		printRow(row, key, shown)
 	}
-	printRow(rows[0], key, shown)
 	fmt.Println()
 }
 
