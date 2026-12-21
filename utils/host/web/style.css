@@ -168,6 +168,7 @@ button.quiet {
 
 button.quiet:hover { border-color: var(--accent); color: var(--accent); }
 button.quiet.danger:hover { border-color: var(--bad); color: var(--bad); }
+button:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -180,7 +181,7 @@ td.code {
 td.file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.when { width: 7.5rem; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
 td.actions { width: 13rem; white-space: nowrap; }
-td.empty { color: var(--muted); font-size: 0.9rem; }
+td.empty { color: var(--muted); font-size: 0.9rem; text-align: left; }
 td.actions button + button { margin-left: 0.35rem; }
 tbody tr:not(.viewer-row, .more-row):hover td { background: var(--panel); }
 td.more { padding-top: 0.5rem; text-align: left; font-size: 0.9rem; }

@@ -417,6 +417,12 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 
 func (a *api) listFor(user, kind string) ([]index.CodeEntry, error) {
 	switch kind {
+	case "buffer":
+		entry, ok, err := a.store.BufferGet(user)
+		if err != nil || !ok {
+			return nil, err
+		}
+		return []index.CodeEntry{{Code: "buffer", Entry: entry}}, nil
 	case "perm":
 		return a.store.PermanentList(user)
 	case "", "temp":

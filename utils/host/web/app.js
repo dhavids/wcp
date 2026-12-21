@@ -368,11 +368,39 @@
       }));
       fill($("list-temp"), temp);
       fill($("list-perm"), perm);
-      fill($("list-buffer"),
-        [{ code: "buffer", filename: "your last push", uploaded_at: "" }]);
+      fillBuffer(await bufferRows(base));
     } catch (err) {
       fail("list-error", err.message);
     }
+  }
+
+  // bufferRows asks what the buffer holds; a server too old to say
+  // gets a plain row that can still be opened
+  async function bufferRows(base) {
+    const resp = await request(base + "/check?mode=all&kind=buffer");
+    if (!resp.ok) {
+      return [{ code: "buffer", filename: "your last push", uploaded_at: "" }];
+    }
+    return resp.json();
+  }
+
+  // fillBuffer lists the buffer, or an empty row with its buttons off
+  function fillBuffer(rows) {
+    const body = $("list-buffer");
+    if (rows.length) {
+      fill(body, rows);
+      return;
+    }
+    const buttons = ["Open", "Delete"].map((text, i) => el("button", {
+      type: "button", disabled: true, textContent: text,
+      className: i ? "small quiet danger" : "small",
+    }));
+    body.replaceChildren(el("tr", {}, [
+      el("td", { className: "code", textContent: "buffer" }),
+      el("td", { className: "file empty", textContent: "Empty" }),
+      el("td", { className: "when" }),
+      el("td", { className: "actions" }, buttons),
+    ]));
   }
 
   async function fill(body, rows) {
