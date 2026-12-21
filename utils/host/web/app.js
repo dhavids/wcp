@@ -10,7 +10,7 @@
   const MAX_UPLOAD = 100 * 1024 * 1024;
   const PREVIEW_LEN = 25;
   // SHOWN_ROWS is how many entries a list shows before its "Show all"
-  const SHOWN_ROWS = 4;
+  const SHOWN_ROWS = 3;
   // expanded holds the ids of the lists showing all their entries
   const expanded = new Set();
   // openedButton is the Open button of the entry shown, if any
