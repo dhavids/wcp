@@ -59,9 +59,20 @@ step_stop_bare() {
 }
 
 step_stop_docker() {
+    local down=(down)
+    if [ -n "$PURGE_DATA" ]; then
+        down+=(-v)
+    fi
     if [ -f "$SCRIPT_DIR/docker-compose.yml" ]; then
-        docker compose -f "$SCRIPT_DIR/docker-compose.yml" down
+        # A host data folder, when setup mounted one instead of a volume
+        local host_dir
+        host_dir="$(sed -n 's#^ *- \(/[^:]*\):/data$#\1#p' "$SCRIPT_DIR/docker-compose.yml")"
+        docker compose -f "$SCRIPT_DIR/docker-compose.yml" "${down[@]}"
         print_info "stopped and removed the $CONTAINER container"
+        if [ -n "$PURGE_DATA" ] && [ -n "$host_dir" ]; then
+            rm -rf "$host_dir"
+            print_info "removed the data folder $host_dir"
+        fi
     elif docker inspect "$CONTAINER" &> /dev/null; then
         docker rm -f "$CONTAINER"
         print_info "removed container $CONTAINER"
@@ -78,10 +89,12 @@ step_purge_data() {
         return
     fi
     if [ "$MODE" = "docker" ]; then
+        # compose down -v already removed it under its project-prefixed name
         docker volume rm wcp-data 2> /dev/null || true
         print_info "removed the wcp-data Docker volume"
     else
-        rm -rf "$DATA_DIR"
+        # DynamicUser keeps the data in /var/lib/private behind a symlink
+        rm -rf "$(readlink -f "$DATA_DIR")" "$DATA_DIR"
         print_info "deleted $DATA_DIR"
     fi
 }

@@ -3,37 +3,37 @@ package index
 import (
 	"fmt"
 	"math"
-	"strconv"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
+
+	"wcp/utils/code"
 )
 
 const (
-	tempFile = "temp.json"
-
-	// minSlots keeps a slot from being reused the same day it was assigned.
-	minSlots = 2
+	tempFile     = "temp.json"
+	startDayFile = "start_day"
 )
 
-// tempData is temp.json's shape — the current slot rotation, the entries
-// it holds and the slot each code was issued in.
+// tempData is temp.json's shape — the live entries, the day each code
+// was issued (days since 1970-01-01 UTC) and the last number given out.
 type tempData struct {
-	Slots       int              `json:"slots"`
-	CurrentDay  time.Time        `json:"current_day"`
-	CurrentSlot int              `json:"current_slot"`
-	LastN       int              `json:"last_n"`
-	SlotOf      map[string]int   `json:"slot_of"`
-	Entries     map[string]Entry `json:"entries"`
+	LastDay int              `json:"last_day"`
+	LastN   int              `json:"last_n"`
+	DayOf   map[string]int   `json:"day_of"`
+	Entries map[string]Entry `json:"entries"`
 }
 
 // Public functions
 
-// TempAdd stores e under the next free t<n> code, in the current slot —
-// the default upload mode. Numbering restarts at t1 once every earlier
-// entry has expired. window sizes the slot rotation (see slotCount); now
-// drives rollover, so a stale slot evicts before the new entry lands.
+// TempAdd stores e under the next free day code — the default upload
+// mode. The code is the server's day, counted in UTC days from 1 on
+// its first temp upload, followed by that day's upload number in
+// letters (20a, 20b, … 20z, 20aa).
 func (s *Store) TempAdd(
 	user string, e Entry, window time.Duration, now time.Time,
-) (code string, err error) {
+) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -41,32 +41,42 @@ func (s *Store) TempAdd(
 	if err != nil {
 		return "", err
 	}
-	rolloverTemp(&data, slotCount(window), now)
-
-	if len(data.Entries) == 0 {
-		data.LastN = 0
+	expireTemp(&data, RetentionDays(window), now)
+	start, ok, err := s.readStartDay()
+	if err != nil {
+		return "", err
 	}
-	// Skip numbers still held by codes from the older T<slot><seq> format
+	if !ok {
+		if start, err = s.writeStartDay(now); err != nil {
+			return "", err
+		}
+	}
+
+	today := dayNumber(now)
+	if data.LastDay != today {
+		data.LastDay, data.LastN = today, 0
+	}
+
+	// Skip codes still held, as after a clock that moved backwards
+	var c string
 	for {
 		data.LastN++
-		code = fmt.Sprintf("t%d", data.LastN)
-		if _, taken := data.Entries[code]; !taken {
+		c = code.FormatDayCode(today-start+1, data.LastN)
+		if _, taken := data.Entries[c]; !taken {
 			break
 		}
 	}
-	data.Entries[code] = e
-	data.SlotOf[code] = data.CurrentSlot
+	data.Entries[c] = e
+	data.DayOf[c] = today
 
 	if err := s.saveJSON(user, tempFile, &data); err != nil {
 		return "", err
 	}
-	return code, nil
+	return c, nil
 }
 
-// TempGet looks up code by a flat lookup, after first running any
-// rollover the clock now implies — a slot that has rotated past its
-// window stops resolving even if nothing was uploaded in the
-// meantime (see the lazy-rollover-on-reads decision).
+// TempGet looks up code after dropping every entry the clock now says
+// has expired, so an old code stops resolving even with no uploads.
 func (s *Store) TempGet(
 	user, code string, window time.Duration, now time.Time,
 ) (entry Entry, ok bool, err error) {
@@ -77,9 +87,10 @@ func (s *Store) TempGet(
 	if err != nil {
 		return Entry{}, false, err
 	}
-	rolloverTemp(&data, slotCount(window), now)
-	if err := s.saveJSON(user, tempFile, &data); err != nil {
-		return Entry{}, false, err
+	if expireTemp(&data, RetentionDays(window), now) {
+		if err := s.saveJSON(user, tempFile, &data); err != nil {
+			return Entry{}, false, err
+		}
 	}
 
 	entry, ok = data.Entries[code]
@@ -87,7 +98,7 @@ func (s *Store) TempGet(
 }
 
 // TempList returns every live entry, oldest first, for `wcp check
-// temp` to select a view from — also runs the lazy rollover first.
+// temp` to select a view from — also drops expired entries first.
 func (s *Store) TempList(
 	user string, window time.Duration, now time.Time,
 ) ([]CodeEntry, error) {
@@ -98,9 +109,10 @@ func (s *Store) TempList(
 	if err != nil {
 		return nil, err
 	}
-	rolloverTemp(&data, slotCount(window), now)
-	if err := s.saveJSON(user, tempFile, &data); err != nil {
-		return nil, err
+	if expireTemp(&data, RetentionDays(window), now) {
+		if err := s.saveJSON(user, tempFile, &data); err != nil {
+			return nil, err
+		}
 	}
 
 	out := make([]CodeEntry, 0, len(data.Entries))
@@ -111,14 +123,22 @@ func (s *Store) TempList(
 	return out, nil
 }
 
-// slotCount sizes the rotation for a retention window: one slot per
-// day the window spans, plus one boundary slot, at least minSlots.
-func slotCount(window time.Duration) int {
-	days := int(math.Ceil(window.Hours() / 24))
-	if days+1 < minSlots {
-		return minSlots
+// TempDay returns today's day number, the one a temp upload made now
+// would carry: 1 until the server's first temp upload.
+func (s *Store) TempDay(now time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	start, ok, err := s.readStartDay()
+	if err != nil || !ok {
+		return 1, err
 	}
-	return days + 1
+	return dayNumber(now) - start + 1, nil
+}
+
+// RetentionDays turns a retention window into whole days, at least 1.
+func RetentionDays(window time.Duration) int {
+	return max(1, int(math.Ceil(window.Hours()/24)))
 }
 
 // Helpers
@@ -128,8 +148,8 @@ func (s *Store) loadTemp(user string) (tempData, error) {
 	if err := s.loadJSON(user, tempFile, &data); err != nil {
 		return tempData{}, err
 	}
-	if data.SlotOf == nil {
-		data.SlotOf = map[string]int{}
+	if data.DayOf == nil {
+		data.DayOf = map[string]int{}
 	}
 	if data.Entries == nil {
 		data.Entries = map[string]Entry{}
@@ -137,75 +157,56 @@ func (s *Store) loadTemp(user string) (tempData, error) {
 	return data, nil
 }
 
-// rolloverTemp advances data's slot rotation to match now, evicting
-// each slot it passes through along the way — a slot's entries are
-// dropped the moment the rotation comes back around to reuse that
-// slot number, not on any per-entry timestamp check. slots is the
-// rotation size implied by the currently configured retention window;
-// a change in slots (the window was reconfigured via `wcp
-// admin retention`) takes effect for future rollovers without
-// retroactively touching entries already in slots that still exist
-// under the new count.
-func rolloverTemp(data *tempData, slots int, now time.Time) {
-	today := truncateToDay(now)
-
-	if data.Slots == 0 {
-		data.Slots = slots
-		data.CurrentDay = today
-		data.CurrentSlot = 0
-		return
-	}
-	data.Slots = slots
-
-	elapsed := daysBetween(data.CurrentDay, today)
-	for i := 0; i < elapsed; i++ {
-		data.CurrentSlot = (data.CurrentSlot + 1) % data.Slots
-		evictSlot(data, data.CurrentSlot)
-	}
-	if elapsed > 0 {
-		data.CurrentDay = today
-	}
-}
-
-// evictSlot drops every entry whose code was issued under slot,
-// freeing each one's blob file.
-func evictSlot(data *tempData, slot int) {
-	for code, e := range data.Entries {
-		if slotOf(data, code) == slot {
+// expireTemp drops every entry issued more than days whole days before
+// now, freeing its blob — an upload lives through its own day and the
+// next days days. It reports whether anything was dropped.
+func expireTemp(data *tempData, days int, now time.Time) bool {
+	today := dayNumber(now)
+	dropped := false
+	for c, e := range data.Entries {
+		day, ok := data.DayOf[c]
+		if !ok {
+			// Codes from before day codes carry only their upload time
+			day = dayNumber(e.UploadedAt)
+		}
+		if today-day > days {
 			removeBlob(e.BlobRef)
-			delete(data.Entries, code)
-			delete(data.SlotOf, code)
+			delete(data.Entries, c)
+			delete(data.DayOf, c)
+			dropped = true
 		}
 	}
+	return dropped
 }
 
-// slotOf returns the slot code was issued in. Codes from before SlotOf
-// existed carry it as their first digit (T<slot><seq>).
-func slotOf(data *tempData, code string) int {
-	if slot, ok := data.SlotOf[code]; ok {
-		return slot
+// readStartDay returns the day of the server's first temp upload,
+// saved as a date in the store's start_day file; ok is false before it.
+func (s *Store) readStartDay() (day int, ok bool, err error) {
+	data, err := os.ReadFile(filepath.Join(s.dir, startDayFile))
+	if os.IsNotExist(err) {
+		return 0, false, nil
 	}
-	if len(code) < 2 || code[0] != 'T' {
-		return -1
-	}
-	n, err := strconv.Atoi(string(code[1]))
 	if err != nil {
-		return -1
+		return 0, false, fmt.Errorf("index: reading %s: %w", startDayFile, err)
 	}
-	return n
+	start, err := time.Parse(time.DateOnly, strings.TrimSpace(string(data)))
+	if err != nil {
+		return 0, false, fmt.Errorf("index: parsing %s: %w", startDayFile, err)
+	}
+	return dayNumber(start), true, nil
 }
 
-func truncateToDay(t time.Time) time.Time {
-	t = t.UTC()
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+// writeStartDay saves now's date as the server's first temp upload day.
+func (s *Store) writeStartDay(now time.Time) (int, error) {
+	date := now.UTC().Format(time.DateOnly) + "\n"
+	path := filepath.Join(s.dir, startDayFile)
+	if err := os.WriteFile(path, []byte(date), 0o600); err != nil {
+		return 0, fmt.Errorf("index: writing %s: %w", startDayFile, err)
+	}
+	return dayNumber(now), nil
 }
 
-// daysBetween returns how many calendar days after came from before,
-// 0 if after isn't later (a clock that moved backwards never evicts).
-func daysBetween(before, after time.Time) int {
-	days := int(math.Round(after.Sub(before).Hours() / 24))
-	if days < 0 {
-		return 0
-	}
-	return days
+// dayNumber returns t's UTC day as days since 1970-01-01.
+func dayNumber(t time.Time) int {
+	return int(t.Unix() / 86400)
 }

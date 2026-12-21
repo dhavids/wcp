@@ -16,6 +16,10 @@ func removeServeAutostart(_ string) error {
 	return errNoServeAutostart
 }
 
+func restartServeAutostart() (bool, error) {
+	return false, nil
+}
+
 func serveAutostartNote() string {
 	return ""
 }

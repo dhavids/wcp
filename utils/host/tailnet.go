@@ -70,8 +70,11 @@ func Serve(dataDir, listenHost string, port int) error {
 			return err
 		}
 		log.Printf("server: listening on %s (data dir %s)", addr, dataDir)
+		openServerLog(dataDir).Event("listening", map[string]any{"addr": addr})
 		err = http.Serve(ln, mux)
 		log.Printf("server: %v", fmt.Errorf("stopped listening on %s: %w", addr, err))
+		openServerLog(dataDir).Event("listen.failed",
+			map[string]any{"addr": addr, "error": err.Error()})
 		time.Sleep(retryDelay)
 	}
 }

@@ -8,6 +8,13 @@
   const encoder = new TextEncoder();
   const NAME_PREFIX = encoder.encode("wcp-name:");
   const MAX_UPLOAD = 100 * 1024 * 1024;
+  const PREVIEW_LEN = 25;
+  // SHOWN_ROWS is how many entries a list shows before its "Show all"
+  const SHOWN_ROWS = 6;
+  // expanded holds the ids of the lists showing all their entries
+  const expanded = new Set();
+  // openedButton is the Open button of the entry shown, if any
+  let openedButton = null;
 
   // The user whose page this is, and their login, held in memory only
   // while unlocked
@@ -77,7 +84,7 @@
     const last = parts[parts.length - 1];
     const dash = last.indexOf("-");
     const code = last.slice(0, dash), key = dash > 0 ? last.slice(dash + 1) : "";
-    if (!/^j[0-9a-z]{5}$/.test(code) || !key) return null;
+    if (!/^j[0-9a-z]{5,6}$/.test(code) || !key) return null;
     return { user: parts[parts.length - 2], code, key };
   }
 
@@ -159,7 +166,7 @@
   async function openShare(user, code, key) {
     show("share");
     const status = $("share-status");
-    if (!/^s[0-9a-z]{5}$/.test(code)) {
+    if (!/^s[0-9a-z]{5,6}$/.test(code)) {
       fail("share-error", "Only share codes (starting with s) open here. Codes " +
         "starting with t or p open on your own page, /" + user + ", once this " +
         "browser is signed in.");
@@ -246,18 +253,44 @@
       "You will type it each time you open this page. Five wrong PINs sign " +
       "this browser out.", "Save", async (pin) => {
         login = { token: bundle.token, key: bundle.key };
-        const resp = await postJSON(
-          "/" + encodeURIComponent(pageUser) + "/browser", { pin });
-        if (!resp.ok) {
+        try {
+          await saveLogin(pin);
+        } catch (err) {
           login = null;
-          throw new Error(await errorText(resp));
+          throw err;
         }
-        const reply = await resp.json();
-        const sealed = WcpCrypto.encrypt(encoder.encode(JSON.stringify(login)),
-          reply.secret + ":" + pin);
-        localStorage.setItem(storageKey(pageUser),
-          JSON.stringify({ browser: reply.browser, sealed }));
-        login.browser = reply.browser;
+        openHome();
+      });
+  }
+
+  // saveLogin signs this browser in under pin and keeps the login sealed
+  // with the secret the server hands back
+  async function saveLogin(pin) {
+    const resp = await postJSON("/" + encodeURIComponent(pageUser) + "/browser", { pin });
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const reply = await resp.json();
+    const kept = { token: login.token, key: login.key };
+    const sealed = WcpCrypto.encrypt(encoder.encode(JSON.stringify(kept)),
+      reply.secret + ":" + pin);
+    localStorage.setItem(storageKey(pageUser),
+      JSON.stringify({ browser: reply.browser, sealed }));
+    login.browser = reply.browser;
+  }
+
+  // changePin signs this browser in again under a new PIN, then signs
+  // out the old sign-in so the old PIN stops working
+  function changePin() {
+    askPin("Choose a new PIN", "The old PIN stops working. Reload the page to " +
+      "keep it instead.", "Save", async (pin) => {
+        const old = login.browser;
+        await saveLogin(pin);
+        try {
+          await postJSON("/" + encodeURIComponent(pageUser) + "/browser/forget",
+            { browser: old });
+        } catch (err) {
+          // The old sign-in is unusable here already; the server drops
+          // it later among the oldest
+        }
         openHome();
       });
   }
@@ -320,11 +353,11 @@
 
   function openHome() {
     show("home");
-    $("viewer").hidden = true;
     refresh();
   }
 
   async function refresh() {
+    closeViewer();
     fail("list-error", "");
     const base = "/" + encodeURIComponent(pageUser);
     try {
@@ -342,30 +375,215 @@
     }
   }
 
-  function fill(body, rows) {
+  async function fill(body, rows) {
     body.replaceChildren();
     if (!rows.length) {
-      const empty = el("td", { className: "when", textContent: "Nothing here." });
+      const empty = el("td", { className: "empty", colSpan: 4,
+        textContent: "Nothing here." });
       body.append(el("tr", {}, [empty]));
       return;
     }
+    const time = (row) => Date.parse(row.uploaded_at) || 0;
+    rows = rows.slice().sort((a, b) => time(b) - time(a));
+    const sealed = [];
+    const extra = [];
     for (const row of rows) {
-      const when = row.uploaded_at ? new Date(row.uploaded_at).toLocaleString() : "";
+      const when = row.uploaded_at ? shortDate(new Date(row.uploaded_at)) : "";
+      const file = el("td", { className: "file", textContent: plainName(row) });
+      file.title = file.textContent;
       const openButton = el("button", { type: "button", className: "small",
         textContent: "Open" });
-      openButton.onclick = () =>
-        openEntry(row.code, row.code === "buffer" ? "" : row.filename);
-      body.append(el("tr", {}, [
+      openButton.onclick = () => openButton === openedButton ? closeViewer() :
+        openEntry(row.code, row.name || "", openButton);
+      const deleteButton = el("button", { type: "button",
+        className: "small quiet danger", textContent: "Delete" });
+      deleteButton.onclick = () => removeEntry(row.code);
+      const buttons = [openButton, deleteButton];
+      if (row.code !== "buffer") {
+        const shareButton = el("button", { type: "button", className: "small quiet",
+          textContent: "Share" });
+        shareButton.onclick = () => shareEntry(row.code);
+        buttons.push(shareButton);
+      }
+      const tr = el("tr", {}, [
         el("td", { className: "code", textContent: row.code }),
-        el("td", { className: "file", textContent: row.filename }),
+        file,
         el("td", { className: "when", textContent: when }),
-        el("td", {}, [openButton]),
-      ]));
+        el("td", { className: "actions" }, buttons),
+      ]);
+      if (body.children.length >= SHOWN_ROWS) extra.push(tr);
+      body.append(tr);
+      if (row.label) sealed.push([row, file]);
+    }
+    if (extra.length) addShowAll(body, extra);
+
+    // Each label takes a key derivation, so they open one at a time
+    for (const [row, file] of sealed) {
+      await pause();
+      const label = openLabel(row.label);
+      if (!label) {
+        file.textContent = "(another key)";
+        continue;
+      }
+      row.name = label.kind === "name" ? label.value : "";
+      file.textContent = label.kind === "name" ? label.value :
+        label.kind === "text" ? "\u201c" + label.value + "\u201d" : "data";
+      file.title = file.textContent;
     }
   }
 
-  async function openEntry(code, filename) {
+  // addShowAll hides the rows past SHOWN_ROWS behind a toggle that
+  // stays as the user left it when the list refreshes
+  function addShowAll(body, extra) {
+    const toggle = el("button", { type: "button", className: "link" });
+    const apply = () => {
+      const open = expanded.has(body.id);
+      for (const tr of extra) tr.hidden = !open;
+      toggle.textContent = open ? "Show fewer" :
+        "Show all (" + extra.length + " more)";
+    };
+    toggle.onclick = () => {
+      if (expanded.has(body.id)) {
+        expanded.delete(body.id);
+        if (extra.some((tr) => tr.contains(openedButton))) closeViewer();
+      } else {
+        expanded.add(body.id);
+      }
+      apply();
+    };
+    const cell = el("td", { className: "more", colSpan: 4 }, [toggle]);
+    body.append(el("tr", { className: "more-row" }, [cell]));
+    apply();
+  }
+
+  // shareEntry uploads one of the user's entries again as a share under
+  // a new one-time key and shows its link
+  async function shareEntry(code) {
+    fail("list-error", "");
+    const base = "/" + encodeURIComponent(pageUser);
+    try {
+      const resp = await request(base + "/" + code);
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const plain = unseal(new Uint8Array(await resp.arrayBuffer()), login.key);
+
+      const head = new TextDecoder().decode(plain.subarray(0, 300));
+      const newline = head.indexOf("\n");
+      let label;
+      if (head.startsWith("wcp-name:") && newline > 0) {
+        const nameBytes = encoder.encode(head.slice(0, newline + 1)).length;
+        label = sealLabel("name", plain.length - nameBytes, head.slice(9, newline));
+      } else {
+        label = sealLabel("text", plain.length, preview(new TextDecoder().decode(plain)));
+      }
+
+      const key = randomKey(12);
+      const form = new FormData();
+      form.append("user", pageUser);
+      form.append("mode", "web");
+      form.append("filename", "");
+      form.append("label", label);
+      form.append("data", new Blob([WcpCrypto.encrypt(plain, key)]), "upload");
+      const up = await request("/upload", { method: "POST", body: form });
+      if (!up.ok) throw new Error(await errorText(up));
+      const share = (await up.text()).trim();
+
+      const link = location.origin + base + "/" + share + "#" + key;
+      try { await navigator.clipboard.writeText(link); } catch (err) { /* shown below */ }
+      prompt("Share link for " + code + " (copied; anyone with it can open it for 24h):",
+        link);
+    } catch (err) {
+      fail("list-error", err.message);
+    }
+  }
+
+  // randomKey returns n letters and digits from the browser's secure random source
+  function randomKey(n) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const out = [];
+    const byte = new Uint8Array(1);
+    while (out.length < n) {
+      crypto.getRandomValues(byte);
+      if (byte[0] < 248) out.push(alphabet[byte[0] % 62]);
+    }
+    return out.join("");
+  }
+
+  // removeEntry deletes one of the user's entries after asking
+  async function removeEntry(code) {
+    const what = code === "buffer" ? "your buffer" : code;
+    const warning = code.startsWith("p") ? " It is permanent: this is for good." : "";
+    if (!confirm("Delete " + what + "?" + warning)) return;
+    fail("list-error", "");
+    try {
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code,
+        { method: "DELETE" });
+      if (!resp.ok && resp.status !== 404) throw new Error(await errorText(resp));
+    } catch (err) {
+      fail("list-error", err.message);
+      return;
+    }
+    refresh();
+  }
+
+  // shortDate formats a time as "20 Dec 22:29"
+  function shortDate(d) {
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " +
+      d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  }
+
+  // plainName is what a row shows before, or without, its label
+  function plainName(row) {
+    if (row.label) return "…";
+    if (["", "paste.txt", "stdin.txt"].includes(row.filename)) return "text";
+    if (row.code !== "buffer") row.name = row.filename;
+    return row.filename;
+  }
+
+  // openLabel decrypts an upload's label into its kind, size and value
+  function openLabel(sealed) {
+    let plain;
+    try {
+      plain = new TextDecoder().decode(WcpCrypto.decrypt(sealed, login.key));
+    } catch (err) {
+      return null;
+    }
+    const first = plain.indexOf(":"), second = plain.indexOf(":", first + 1);
+    if (first < 0 || second < 0) return null;
+    return { kind: plain.slice(0, first), size: Number(plain.slice(first + 1, second)),
+      value: plain.slice(second + 1) };
+  }
+
+  // sealLabel encrypts what a listing shows for an upload: a file's
+  // name, or the start of a text on one line
+  function sealLabel(kind, size, value) {
+    return WcpCrypto.encrypt(encoder.encode(kind + ":" + size + ":" + value), login.key);
+  }
+
+  function preview(text) {
+    const runes = Array.from(text.trim().split(/\s+/).join(" "));
+    return runes.length <= PREVIEW_LEN ? runes.join("") :
+      runes.slice(0, PREVIEW_LEN).join("") + "\u2026";
+  }
+
+  // closeViewer folds away an opened entry and puts the viewer back
+  // outside the lists, which refresh rebuilds
+  function closeViewer() {
     const viewer = $("viewer");
+    viewer.hidden = true;
+    $("viewer-home").append(viewer);
+    for (const row of document.querySelectorAll("tr.viewer-row")) row.remove();
+    if (openedButton) openedButton.textContent = "Open";
+    openedButton = null;
+  }
+
+  // openEntry fetches, opens and shows an entry in a row under its own
+  async function openEntry(code, filename, button) {
+    closeViewer();
+    const viewer = $("viewer");
+    const cell = el("td", { colSpan: 4 }, [viewer]);
+    button.closest("tr").after(el("tr", { className: "viewer-row" }, [cell]));
+    button.textContent = "Close";
+    openedButton = button;
     viewer.hidden = false;
     $("viewer-title").textContent = code + (filename ? " · " + filename : "");
     $("viewer-result").replaceChildren();
@@ -408,7 +626,7 @@
       return;
     }
 
-    let plain, filename;
+    let plain, label;
     if (file) {
       if (file.size > MAX_UPLOAD) {
         fail("upload-error", "That file is over " + humanSize(MAX_UPLOAD) +
@@ -421,10 +639,10 @@
       plain = new Uint8Array(head.length + bytes.length);
       plain.set(head);
       plain.set(bytes, head.length);
-      filename = file.name;
+      label = sealLabel("name", bytes.length, file.name);
     } else {
       plain = encoder.encode(text);
-      filename = "paste.txt";
+      label = sealLabel("text", plain.length, preview(text));
     }
 
     status.textContent = "Encrypting…";
@@ -432,7 +650,8 @@
     const form = new FormData();
     form.append("user", pageUser);
     form.append("mode", mode);
-    form.append("filename", filename);
+    form.append("filename", "");
+    form.append("label", label);
     form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
 
     status.textContent = "Uploading…";
@@ -475,9 +694,17 @@
 
     $("signin-form").onsubmit = (event) => {
       event.preventDefault();
-      const link = parseJoin($("signin-input").value);
+      const text = $("signin-input").value;
+      const link = parseJoin(text);
+      const share = link ? null : parseShare(text);
+      // A share pasted here opens on its own page
+      if (share && /^s[0-9a-z]{5,6}$/.test(share.code)) {
+        location.href = "/" + share.user + "/" + share.code + "#" + share.key;
+        return;
+      }
       if (!link) {
-        fail("signin-error", "That does not look like a sign-in link or join line.");
+        fail("signin-error", "That does not look like a sign-in link, join line " +
+          "or share.");
         return;
       }
       if (link.user !== pageUser) {
@@ -491,9 +718,10 @@
       if (confirm("Sign this browser out?")) signedOut("");
     };
     $("upload-form").onsubmit = upload;
-    $("viewer-close").onclick = () => { $("viewer").hidden = true; };
+    $("viewer-close").onclick = closeViewer;
     $("lock").onclick = () => location.reload();
     $("forget").onclick = forget;
+    $("change-pin").onclick = changePin;
 
     const hash = decodeURIComponent(location.hash.slice(1));
     if (hash.startsWith("join=")) {
@@ -525,7 +753,8 @@
         decodeURIComponent(location.hash.slice(1)));
       return;
     }
-    if (parts.length === 1) {
+    // "share" is no user: /share is where people look to open one
+    if (parts.length === 1 && parts[0] !== "share") {
       openUserPage(decodeURIComponent(parts[0]));
       return;
     }

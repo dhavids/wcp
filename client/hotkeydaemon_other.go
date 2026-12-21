@@ -13,6 +13,12 @@ func platformSupported() (bool, string) {
 	return false, "the hotkey daemon only supports Windows and Debian/Ubuntu Linux so far"
 }
 
+// daemonExe is the binary the daemon runs from; only Windows needs a
+// separate copy.
+func daemonExe(exePath string) (string, error) {
+	return exePath, nil
+}
+
 func installAutostart(execPath string) error {
 	_, reason := platformSupported()
 	return errNotSupported(reason)

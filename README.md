@@ -58,6 +58,11 @@ A join line carries everything a device needs (server address, user,
 access token and encryption key). It works **once, for 20 minutes**,
 and any newer line for the same user replaces it.
 
+The device keeps the token and key in files only you can read. On a
+desktop, `wcp set keychain on` also seals them with the OS keychain
+(Windows DPAPI, macOS Keychain, or the Linux keyring through
+`secret-tool`); leave it off on machines you only reach over SSH.
+
 ### Users and devices
 
 Each device is signed in as **one user**. The server can host many
@@ -112,12 +117,16 @@ straight away and names the first.
 
 | Code | What | Who can fetch it |
 |---|---|---|
-| `t1`, `t2`, … | temporary (24h), the default | you |
+| `1a`, `1b`, … | temporary (1 day), the default | you |
 | `p0`, `p1`, … | permanent (`-p`) | you |
 | `s` + 5 characters | a share (`-w`), 24h, with its own throwaway key | anyone with the code and key |
 | buffer | the clipboard slot (`wcpc` / `wcpp` / `wcpv`) | you |
 
-Others fetch your codes as `alice/t1`; a share as `alice/s4kq9z-<key>`.
+A temporary code is the server's day, counted from 1 on its first
+upload, then that day's uploads as letters: `1a` and `1b` on the first
+day, `20c` for the third upload on day 20, and `20aa` after `20z`.
+
+Others fetch your codes as `alice/1a`; a share as `alice/s4kq9z-<key>`.
 
 ### In a browser
 
@@ -140,7 +149,7 @@ On the server machine:
 wcp admin users                  # users with their storage use and cap
 wcp admin reset alice            # new token + join line; signs out all of alice's devices
 wcp admin quota alice 2gb        # storage cap (default 1 GiB)
-wcp admin retention 24h          # how long temp codes last
+wcp admin retention 7            # how many days temp codes last (default 1)
 ```
 
 `wcp add` and `wcp admin` find the server by themselves: a Docker
@@ -167,25 +176,69 @@ that address or the machine can't be reached at all.
 
 ### A public server
 
-To reach the server from anywhere (a VPS, or a home box behind a
-Cloudflare Tunnel), `setup.sh` installs it as a system service or a
-Docker container; see `setup.sh --help`. Manage it with the same
-`wcp add` / `wcp admin` on that machine, passing the public address
-with `--host` so join lines use it.
+To reach the server from anywhere, `setup.sh` installs it as a system
+service or a Docker container and publishes it through a Cloudflare
+Tunnel, so nothing is opened on the firewall:
+
+```
+sudo bash setup.sh --mode docker --public-host wcp.example.com
+```
+
+The tunnel comes from one of two places:
+
+- **The [server](https://github.com/dhavids/server) repo** (default):
+  setup uses your `~/server` checkout (updating it), or clones one into
+  `/opt/wcp/server`. The first run on a box prints a Cloudflare login
+  link; after that it adds the hostname and its DNS record itself.
+- **A tunnel made in the Cloudflare dashboard:** add
+  `--cloudflare-token -` and paste the tunnel's token. Then give the
+  tunnel the public hostname in the dashboard, with the service
+  `http://127.0.0.1:8081`.
+
+Manage the server with the same `wcp add` / `wcp admin` on that
+machine, passing the public address with `--host` so join lines use
+it. Through Cloudflare an upload can be up to about 75 MB.
 
 ## Common Commands
 
 ```
-wcp report.pdf                 # upload a file → alice/t1 (kept 24h)
+wcp report.pdf                 # upload a file → alice/1a (kept a day)
 wcp some words here            # upload text
 journalctl -n 50 | wcp         # upload a command's output
 wcp -p notes.md                # keep it permanently → alice/p0
 wcp -w photo.jpg               # share with anyone: a code with its own key, and a browser link
 
-wcp t1                         # fetch your own code (files go to Downloads, or ~/wcp)
+wcp 1a                         # fetch your own code (files go to Downloads, or ~/wcp)
 wcp alice/s4kq9z-<key>         # fetch a share someone sent you
-wcp check temp                 # list your codes (check perm for permanent ones)
+wcp check                      # list your codes by day, and today's day number
+wcp rm 3b p2                   # delete codes (asks first for permanent ones)
+wcp share 3b                   # share one of your codes: new s code and key, 24h
 ```
+
+Windows PowerShell 5.1 pipes text to programs as ASCII, so accents and
+emoji become `?`. Run `$OutputEncoding = [Text.UTF8Encoding]::new()`
+first (or put it in your profile), or use PowerShell 7.
+
+To another user on the same server, sealed so only their devices can
+open it:
+
+```
+wcp post bob report.pdf        # into bob's inbox (bob runs wcp inbox once first)
+wcp inbox                      # what others sent you; wcp inbox 1 opens it
+```
+
+On more than one server:
+
+```
+wcp join <line>                # a second join line adds a server
+wcp hosts                      # list them; * is the one in use
+wcp switch cp-test             # use another (by number, name or URL)
+wcp leave 2                    # sign this device out of one
+```
+
+An upload that can't reach its server is queued and goes out by itself
+once the server answers (`wcp queue` lists them). Clipboard pushes
+(`wcpc`) are never queued.
 
 As a clipboard between machines:
 

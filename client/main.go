@@ -9,10 +9,24 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"wcp/utils/clipboard"
 	"wcp/utils/rtlog"
 )
+
+// minArgTextLen is the shortest text typed as arguments that uploads
+// without -f.
+const minArgTextLen = 10
+
+// commandWords are wcp's command names, which typed alone or with
+// wrong arguments are a mistake rather than text to upload.
+var commandWords = map[string]bool{
+	"check": true, "serve": true, "add": true, "admin": true, "join": true,
+	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
+	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
+	"post": true, "inbox": true,
+}
 
 func main() {
 	os.Exit(dispatch(os.Args))
@@ -26,6 +40,9 @@ func dispatch(args []string) int {
 	mode := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
 	if !isHotkeyDaemonArgs(args[1:]) && !targetsHotkeyVerb(args[1:]) {
 		maybeHealHotkeyDaemon()
+	}
+	if len(args) < 2 || args[1] != "queue" {
+		kickQueue()
 	}
 	switch mode {
 	case "wcpc":
@@ -62,6 +79,30 @@ func runWcp(args []string) int {
 			return runAdmin(args[1:])
 		case "stop":
 			return runStop(args[1:])
+		case "queue":
+			return runQueue(args[1:])
+		case "post":
+			return rtlog.Track(entryPoint(), "post", args, func() int {
+				return runPost(args[1:])
+			})
+		case "inbox":
+			return rtlog.Track(entryPoint(), "inbox", args, func() int {
+				return runInbox(args[1:])
+			})
+		case "hosts":
+			return runHosts(args[1:])
+		case "share":
+			return rtlog.Track(entryPoint(), "share", args, func() int {
+				return runShare(args[1:])
+			})
+		case "switch":
+			return runSwitch(args[1:])
+		case "leave":
+			return runLeave(args[1:])
+		case "rm":
+			return rtlog.Track(entryPoint(), "rm", args, func() int {
+				return runRm(args[1:])
+			})
 		}
 	}
 	if len(args) > 0 && args[0] == "check" {
@@ -87,7 +128,9 @@ func runWcp(args []string) int {
 		return 0
 	}
 	if f.Update {
-		return rtlog.Track(entryPoint(), "update", args, func() int { return doUpdate() })
+		return rtlog.Track(entryPoint(), "update", args, func() int {
+			return doUpdate(f.Beta)
+		})
 	}
 	if f.Uninstall {
 		return rtlog.Track(
@@ -109,6 +152,15 @@ func runWcp(args []string) int {
 		return rtlog.Track(
 			entryPoint(), "paste", args, func() int { return runPasteUpload(f) },
 		)
+	}
+	if f.CodeToClipboard {
+		if len(f.Args) != 1 {
+			printError("-x takes one code to put on the clipboard")
+			return 1
+		}
+		return rtlog.Track(entryPoint(), "to-clipboard", args, func() int {
+			return explicitRetrieve(f, f.Args[0], "", "", stdoutSink)
+		})
 	}
 
 	if len(f.Args) > 0 && f.Args[0] == "." {
@@ -227,20 +279,65 @@ func runExplicitDot(f *Flags) int {
 }
 
 // doUpload decides, from the positional args alone, whether this is a
-// file, stdin, or text upload.
+// file, stdin, or text upload. Words that together name a file, as an
+// unquoted name with spaces splits into, upload that file.
 func doUpload(f *Flags) int {
+	joined := strings.Join(f.Args, " ")
 	switch {
 	case len(f.Args) == 0:
 		return uploadFromStdin(f)
-	case len(f.Args) == 1 && fileExists(f.Args[0]):
-		return uploadFile(f, f.Args[0])
+	case fileExists(joined):
+		return uploadFile(f, joined)
 	default:
-		emitted, exitCode := uploadText(f, strings.Join(f.Args, " "), "")
+		if looksLikeWcpHostTarget(joined) && !f.Force {
+			printMiss(fmt.Sprintf("%q", joined))
+			printInfo("To upload it as text: wcp -f " + joined)
+			return 1
+		}
+		if reason := notTextReason(joined); reason != "" && !f.Force {
+			printError(reason + ", so it was not uploaded — to upload it as text: wcp -f " +
+				joined)
+			return 1
+		}
+		if looksLikeFileName(joined) {
+			printWarn(fmt.Sprintf("no file named %q here — uploading it as text", joined))
+		}
+		emitted, exitCode := uploadText(f, joined, "")
 		if exitCode == 0 {
 			printInfo(emitted)
 		}
 		return exitCode
 	}
+}
+
+// notTextReason says why words typed as arguments look like a mistake
+// rather than text to upload, or "" when they look like text.
+func notTextReason(text string) string {
+	first, _, _ := strings.Cut(text, " ")
+	switch {
+	case first == "get" || first == "set" || first == "clear":
+		return fmt.Sprintf("%q is not a wcp command (wcp %s takes %s)",
+			text, first, verbTargetList())
+	case commandWords[first]:
+		return fmt.Sprintf("%q looks like a wcp command (see wcp -h)", text)
+	case len([]rune(text)) < minArgTextLen:
+		return fmt.Sprintf("%q is under %d characters, which is often a typo",
+			text, minArgTextLen)
+	}
+	return ""
+}
+
+// looksLikeFileName reports whether text is one line ending in an
+// extension with a letter in it, like "shot 2.png" but not "version 1.2".
+func looksLikeFileName(text string) bool {
+	ext := strings.TrimPrefix(filepath.Ext(text), ".")
+	if strings.ContainsAny(text, "\n") || len(ext) == 0 || len(ext) > 5 {
+		return false
+	}
+	return strings.IndexFunc(ext, unicode.IsLetter) >= 0 &&
+		strings.IndexFunc(ext, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}) < 0
 }
 
 func uploadFromStdin(f *Flags) int {
@@ -274,11 +371,19 @@ func runWcpc(args []string) int {
 		fmt.Print(Usage())
 		return 0
 	}
+	if f.Version {
+		fmt.Println(version)
+		return 0
+	}
 	if len(f.Args) > 0 {
-		printError(
-			"wcpc takes no arguments (it pushes the clipboard to your wcp-host buffer)",
-		)
-		return 1
+		// An unquoted name with spaces arrives as several words
+		path := strings.Join(f.Args, " ")
+		if !isUploadableFile(path) {
+			printError(fmt.Sprintf("wcpc: no file named %q — wcpc alone pushes the "+
+				"clipboard, wcpc <file> pushes that file", path))
+			return 1
+		}
+		return pushFileToBuffer(f, path)
 	}
 	return pushClipboardToWcpHostBuffer(f)
 }
@@ -293,6 +398,10 @@ func runWcpp(args []string) int {
 	}
 	if f.Help {
 		fmt.Print(Usage())
+		return 0
+	}
+	if f.Version {
+		fmt.Println(version)
 		return 0
 	}
 	return retrieveWcpHostBuffer(f, stdoutSink)
@@ -310,8 +419,13 @@ func runWcpv(args []string) int {
 		printError(err.Error())
 		return 1
 	}
+	f.ToClipboard = true
 	if f.Help {
 		fmt.Print(Usage())
+		return 0
+	}
+	if f.Version {
+		fmt.Println(version)
 		return 0
 	}
 	if len(f.Args) > 0 {

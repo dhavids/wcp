@@ -13,9 +13,9 @@ const (
 	// window — a web upload always expires in exactly 24h.
 	webRetention = 24 * time.Hour
 
-	// webCodeLen is the random part's length: 5 lowercase letters or
-	// digits, 36^5 (~60M) possibilities.
-	webCodeLen = 5
+	// webCodeLen is the random part's length: 6 lowercase letters or
+	// digits, 36^6 (~2.2B) possibilities.
+	webCodeLen = 6
 
 	// webCodeAlphabet is deliberately *not* full base64 — no "-"/"_",
 	// even though those are in base64's own URL-safe alphabet. The
@@ -36,7 +36,7 @@ type webData struct {
 
 // Public functions
 
-// WebAdd stores e under a random "s" + 5 lowercase-alphanumeric
+// WebAdd stores e under a random "s" + 6 lowercase-alphanumeric
 // code — the web upload form's only path (it needs an account;
 // there's no anonymous mode). Evicts anything past the fixed 24h
 // window first, then retries on a collision against this user's

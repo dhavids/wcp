@@ -7,23 +7,21 @@ import (
 )
 
 // applyNetworkMode resolves the dependency/binding story for one of
-// the three deployment styles, returning the addr --setup should
+// the two deployment styles, returning the addr --setup should
 // actually write and any extra lines to print alongside the usual
 // next steps. network == "" is a no-op, for setups that don't need
 // this at all.
-func applyNetworkMode(network, hostIP, mode, addr string) (string, []string, error) {
+func applyNetworkMode(network, mode, addr string) (string, []string, error) {
 	switch network {
 	case "":
 		return addr, nil, nil
 	case "tailscale":
 		return tailscaleNetwork(addr)
-	case "direct":
-		return directNetwork(hostIP, addr)
 	case "domain":
 		return domainNetwork(mode, addr)
 	default:
 		return addr, nil, fmt.Errorf(
-			"server: unknown -network %q (want tailscale/direct/domain)", network)
+			"server: unknown -network %q (want tailscale or domain)", network)
 	}
 }
 
@@ -52,24 +50,6 @@ func tailscaleNetwork(addr string) (string, []string, error) {
 		newAddr = ip + ":" + port
 	}
 	notes = append(notes, fmt.Sprintf("binding to tailnet IP %s", ip))
-	return newAddr, notes, nil
-}
-
-func directNetwork(hostIP, addr string) (string, []string, error) {
-	if hostIP == "" {
-		return addr, nil, fmt.Errorf(
-			"server: -network direct needs -host-ip (this box's public IP)")
-	}
-	port := strings.TrimPrefix(addr, ":")
-	if i := strings.LastIndex(addr, ":"); i >= 0 {
-		port = addr[i+1:]
-	}
-	newAddr := "0.0.0.0:" + port
-	notes := []string{
-		fmt.Sprintf("binding 0.0.0.0:%s -- allow it through the firewall:", port),
-		fmt.Sprintf("  sudo ufw allow %s/tcp", port),
-		fmt.Sprintf("clients reach this server with --host http://%s:%s", hostIP, port),
-	}
 	return newAddr, notes, nil
 }
 

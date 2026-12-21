@@ -12,22 +12,24 @@ import (
 // Flags holds every parsed command-line option plus the leftover
 // positional arguments, mirroring the bash client's global flag set.
 type Flags struct {
-	Host         string
-	Copy         bool
-	NoCopy       bool
-	OutFile      string
-	KeyLen       int
-	Paste        bool
-	Help         bool
-	Encrypt      bool
-	Plain        bool
-	Link         bool
-	Force        bool
-	Accumulate   bool
-	Send         bool
-	ClearBuffer  bool
-	Full         bool
-	Update       bool
+	Host        string
+	Copy        bool
+	NoCopy      bool
+	OutFile     string
+	KeyLen      int
+	Paste       bool
+	Help        bool
+	Encrypt     bool
+	Plain       bool
+	Link        bool
+	Force       bool
+	Accumulate  bool
+	Send        bool
+	ClearBuffer bool
+	Full        bool
+	Update      bool
+	// Beta takes --update to the newest release, betas included
+	Beta         bool
 	Version      bool
 	Uninstall    bool
 	NoStoredKey  bool
@@ -35,7 +37,13 @@ type Flags struct {
 	Share        bool
 	DownloadDir  string
 	HotkeyDaemon bool
-	Args         []string
+	// ToClipboard is set by wcpv: a received image also goes on the
+	// clipboard
+	ToClipboard bool
+	// CodeToClipboard (-x) puts a retrieved code's content on the
+	// clipboard instead of printing or saving it
+	CodeToClipboard bool
+	Args            []string
 }
 
 const usageText = `wcp — web-based sharing of files, text, and stdin via a short code;
@@ -50,18 +58,30 @@ Usage:
   wcp . <code|url>               retrieve; errors on a miss
   wcp <code|url> -o <file>       retrieve and save under a chosen name
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
-  wcp check temp|perm [all|range <a>-<b>]   list your wcp-host entries
+  wcp check [temp|perm|<day>]    list your codes by day, and today's day
+  wcp rm [-y] <code>...          delete your own codes (asks first for p codes)
+  wcp share <code>               share one of your codes: a new s code and key
+  wcp queue [send|drop <n|all>]  uploads waiting for an unreachable server
+  wcp post <user> <file|text>    send to another user's inbox, sealed for them
+  wcp inbox [<n> | rm <n>...]    list, open or delete what others sent you
+  wcp hosts                      list the servers this device is signed in to
+  wcp switch <n|name|url>        use another of them (hotkeys follow)
+  wcp leave [n|name|url]         sign this device out of one
   wcp serve [--install|--uninstall] [--host <ip>] [--port N]
                                  host a server on this machine's tailnet IP,
                                  or on --host; --install starts it with the
                                  machine (admin shell on Windows, sudo on macOS)
   wcp add <user> [--login]       on the server: create a user, print a join line
-  wcp admin users|reset|quota|retention   on the server: manage users
+  wcp admin users|reset|quota|retention|log   on the server: manage it
   wcp join <line>                sign this device in with a join line
   wcp invite                     print a join line for another of your devices
   wcp invite --web               print a link that signs a browser in
   wcp stop [server|client]       stop this machine's server, hotkey daemon,
                                  or both
+  wcpc [<file>]                  push the clipboard (text or an image), or a
+                                 file, to your buffer
+  wcpp | wcpv [<code>]           pull the buffer (or a code); wcpv puts text
+                                 and images on the clipboard
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one
@@ -71,11 +91,14 @@ Options:
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
   -c, --clipboard        upload the clipboard contents (takes no arguments)
+  -x, --to-clipboard <code>  put a code's text or image on the clipboard,
+                         saving nothing
       --copy             copy the code even when output is redirected
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
   -l, --link             print the full URL instead of the short code
-  -f, --force            encrypt a file of any type, up to 100 MB
+  -f, --force            encrypt a file of any type, up to 100 MB; upload
+                         words that are short or look like a command
   -a, --accumulate       append stdin, text or the clipboard to the buffer
                          with nothing to append, shows the buffer instead
   -s, --send             upload the accumulated buffer and clear it
@@ -83,6 +106,7 @@ Options:
       --full             with -a, show the whole buffer, not head and tail
       --update           self-update to the latest release; from a repo
                          clone (./wcp --update), copies this build instead
+      --update --beta    self-update to the newest beta (a test build)
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
   -v, --version          print this build's version
   -z, --no-stored-key    ignore the stored key for this run
@@ -107,6 +131,10 @@ Identity (no flags of their own):
                          it for you); checked like set user
   wcp get token          print the stored token
   wcp clear token        forget the stored token
+  wcp set keychain on|off   seal the token and key with the OS keychain
+                         (off by default; needs your desktop session, so
+                         not for SSH-only machines)
+  wcp get keychain       say whether the keychain is on
   wcp set crid <value>   store a <username>-<key> pair in one call
   wcp get crid           print username and key as <username>-<key>
   wcp clear crid         forget both username and key
@@ -192,6 +220,8 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.KeyLen = n
 		case "-c", "--clipboard":
 			f.Paste = true
+		case "-x", "--to-clipboard":
+			f.CodeToClipboard = true
 		case "-h", "--help":
 			f.Help = true
 		case "-e", "--encrypt":
@@ -216,6 +246,8 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.Full = true
 		case "--update":
 			f.Update = true
+		case "--beta":
+			f.Beta = true
 		case "-v", "--version":
 			f.Version = true
 		case "--uninstall":

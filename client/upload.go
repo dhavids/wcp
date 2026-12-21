@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,8 @@ type uploadConfig struct {
 	encrypt   bool
 	// wcpMode is "temp", "permanent", "web" or "buffer".
 	wcpMode string
+	// name is the uploaded file's name, "" for text
+	name string
 }
 
 // resolveUploadConfig validates flag combinations, picks the storage mode
@@ -90,7 +93,7 @@ func uploadFile(f *Flags, path string) int {
 	if cfg.encrypt && size > maxEncSize && !f.Force {
 		printError(fmt.Sprintf(
 			"%s is over the %s encrypted limit — pass -f to raise it to %s, "+
-				"or -p to upload as-is",
+				"or -u to upload it unencrypted",
 			humanSize(int(size)), humanSize(maxEncSize), humanSize(maxForceSize)))
 		return 1
 	}
@@ -133,15 +136,52 @@ func uploadStdin(f *Flags, data io.Reader) int {
 // mode to always be the buffer, regardless of -p/-w.
 func pushClipboardToWcpHostBuffer(f *Flags) int {
 	text, err := clipboard.Paste()
-	if err != nil {
-		printError("wcpc could not read the clipboard; " + clipboard.Hint())
-		return 1
-	}
-	if text == "" {
-		printError("wcpc: the clipboard holds no text")
+	if err != nil || text == "" {
+		// No text: a screenshot or copied picture goes up as a PNG file
+		image, imageErr := clipboard.PasteImage()
+		if len(image) > maxForceSize {
+			printError("wcpc: the clipboard image is over " + humanSize(maxForceSize))
+			return 1
+		}
+		if len(image) > 0 {
+			return pushToBuffer(f, bytes.NewReader(image), "clipboard.png", "clipboard.png")
+		}
+		if err != nil || errors.Is(imageErr, clipboard.ErrNoTool) {
+			printError("wcpc could not read the clipboard; " + clipboard.Hint())
+			return 1
+		}
+		printError("wcpc: the clipboard holds no text or image")
 		return 1
 	}
 
+	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
+		return pushFileToBuffer(f, candidate)
+	}
+	return pushToBuffer(f, strings.NewReader(text), "paste.txt", "")
+}
+
+// pushFileToBuffer puts the file at path in the buffer, so wcpp and wcpv
+// on another machine save it as that file.
+// Buffer pushes skip the -f limit for encrypted files: the 30s buffer
+// limit already stops anything too large to arrive quickly.
+func pushFileToBuffer(f *Flags, path string) int {
+	if info, err := os.Stat(path); err == nil && info.Size() > maxForceSize {
+		printError(fmt.Sprintf("wcpc: %s is over %s", path, humanSize(maxForceSize)))
+		return 1
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	defer file.Close()
+	name := filepath.Base(path)
+	return pushToBuffer(f, file, name, name)
+}
+
+// pushToBuffer uploads data to the wcp-host buffer under name; fileName
+// is "" for text, which arrives as text rather than a file.
+func pushToBuffer(f *Flags, data io.Reader, name, fileName string) int {
 	cfg, err := resolveUploadConfig(f)
 	if err != nil {
 		printError(err.Error())
@@ -155,26 +195,9 @@ func pushClipboardToWcpHostBuffer(f *Flags) int {
 		return 1
 	}
 
-	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
-		file, err := os.Open(candidate)
-		if err != nil {
-			printError(err.Error())
-			return 1
-		}
-		defer file.Close()
-		name := filepath.Base(candidate)
-		_, exitCode := runUploadWithConfig(f, cfg, file, name, name)
-		if exitCode != 0 {
-			return exitCode
-		}
-	} else {
-		reader := strings.NewReader(text)
-		_, exitCode := runUploadWithConfig(f, cfg, reader, "paste.txt", "")
-		if exitCode != 0 {
-			return exitCode
-		}
+	if _, exitCode := runUploadWithConfig(f, cfg, data, name, fileName); exitCode != 0 {
+		return exitCode
 	}
-
 	printInfo("pushed to buffer")
 	return 0
 }
@@ -227,20 +250,27 @@ func runUploadWithConfig(
 		body = []byte(encoded)
 	}
 
+	// An encrypted upload's name travels only in its encrypted label
+	cfg.name = wcpName
+	label := ""
+	if cfg.encrypt {
+		uploadFilename, label = "", sealLabel(raw, wcpName)
+	}
+
 	limit := backend.UploadMaxTime
 	if cfg.wcpMode == "buffer" {
 		limit = backend.BufferMaxTime
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	return uploadToWcpHost(f, cfg, ctx, body, uploadFilename, emitKey)
+	return uploadToWcpHost(f, cfg, ctx, body, uploadFilename, label, emitKey)
 }
 
 // uploadToWcpHost sends body to the configured wcp-host server under
 // cfg.wcpMode, needing a stored username — there's no anonymous upload.
 func uploadToWcpHost(
 	f *Flags, cfg uploadConfig, ctx context.Context, body []byte,
-	uploadFilename, emitKey string,
+	uploadFilename, label, emitKey string,
 ) (string, int) {
 	host, err := resolveWcpHost(f)
 	if err != nil {
@@ -254,8 +284,13 @@ func uploadToWcpHost(
 	}
 
 	assigned, err := backend.UploadWcpHost(
-		ctx, host, user, token, cfg.wcpMode, uploadFilename, bytes.NewReader(body),
+		ctx, host, user, token, cfg.wcpMode, uploadFilename, label,
+		bytes.NewReader(body),
 	)
+	down := errors.Is(err, backend.ErrUnreachable) || errors.Is(err, backend.ErrNoServer)
+	if down && cfg.wcpMode != "buffer" {
+		return queueFailedUpload(f, cfg, host, user, body, uploadFilename, label, emitKey)
+	}
 	if err != nil && cfg.wcpMode == "buffer" && ctx.Err() == context.DeadlineExceeded {
 		printError(fmt.Sprintf("the buffer push gave up after %s — too large for "+
 			"the buffer; upload it as a file or with wcp instead",
@@ -282,6 +317,29 @@ func uploadToWcpHost(
 	return out, 0
 }
 
+// queueFailedUpload keeps an upload whose server can't be reached, to
+// go out by itself later, and says so in place of a code.
+func queueFailedUpload(
+	f *Flags, cfg uploadConfig, host, user string, body []byte,
+	uploadFilename, label, emitKey string,
+) (string, int) {
+	name := cfg.name
+	if name == "" {
+		name = "text"
+	}
+	q := queuedUpload{
+		Host: host, User: user, Mode: cfg.wcpMode, Filename: uploadFilename,
+		Label: label, Name: name, EmitKey: emitKey, Link: f.Link,
+	}
+	if err := enqueueUpload(q, body); err != nil {
+		printError("the server can't be reached, and queueing failed: " + err.Error())
+		return "", 1
+	}
+	printWarn(fmt.Sprintf("%s can't be reached. Queued; it will be sent later.",
+		shortName(host)))
+	return "", 0
+}
+
 // emitWcpHostResult builds the printed line for a wcp-host upload.
 // The printed code is always "<user>/<code>" (not a bare code) so
 // whoever it's handed to — on the CLI or the web page — can retrieve
@@ -302,6 +360,10 @@ func emitWcpHostResult(f *Flags, host, user, assignedCode, key string) string {
 		out += "-" + key
 	}
 	maybeCopy(f, out)
+	// The server's name is printed, never copied with the code
+	if f.Host == "" && config.ServerTagDue() {
+		out += " @" + activeServerName()
+	}
 	return out
 }
 
@@ -328,4 +390,6 @@ func maybeCopy(f *Flags, text string) {
 const (
 	maxEncSize   = 1048576
 	maxForceSize = 104857600
+	// maxCodeToClipboard caps what -x puts on the clipboard from a code
+	maxCodeToClipboard = 10485760
 )

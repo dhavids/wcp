@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -18,6 +19,9 @@ import (
 // It never applies to a file-shaped retrieval (one carrying a
 // wcp-name header) — those are always saved to disk, same as always.
 type outputSink func([]byte)
+
+// pngMagic starts every PNG file.
+var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
 // stdoutSink is `wcp <code>`'s own behavior — print to stdout.
 func stdoutSink(data []byte) {
@@ -102,7 +106,7 @@ func retrieveURLTarget(
 			retrievalKey = key
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
+	ctx, cancel := context.WithTimeout(context.Background(), backend.DownloadMaxTime)
 	defer cancel()
 
 	body, contentType, err := backend.Retrieve(ctx, target)
@@ -172,10 +176,21 @@ func decryptAndEmit(
 		printError("could not decrypt — the key may be wrong or the upload corrupted")
 		return 1
 	}
+	return emitPlaintext(f, plaintext, overrideOut, sink)
+}
 
+// emitPlaintext saves opened content under its wcp-name header, or
+// hands text to sink; -o and -d force a save.
+func emitPlaintext(f *Flags, plaintext []byte, overrideOut string, sink outputSink) int {
 	firstLine, rest := splitFirstLine(plaintext)
 	hasName := strings.HasPrefix(firstLine, "wcp-name:")
 
+	if f.CodeToClipboard && hasName {
+		return copyRetrieved(rest, strings.TrimPrefix(firstLine, "wcp-name:"))
+	}
+	if f.CodeToClipboard {
+		return copyRetrieved(plaintext, "")
+	}
 	if overrideOut == "" && f.DownloadDir == "" && !hasName {
 		sink(plaintext)
 		return 0
@@ -191,6 +206,14 @@ func decryptAndEmit(
 		return 1
 	}
 	printInfo(savedPath)
+	if f.ToClipboard && bytes.HasPrefix(data, pngMagic) {
+		if err := clipboard.CopyImage(data); err != nil {
+			printWarn("saved, but could not put the image on the clipboard (" +
+				clipboard.Hint() + ")")
+		} else {
+			printInfo("image copied to clipboard")
+		}
+	}
 	return 0
 }
 
@@ -205,6 +228,12 @@ func emitPlain(
 	f *Flags, body []byte, overrideOut, contentType, url string, sink outputSink,
 ) int {
 	isText := strings.HasPrefix(contentType, "text/")
+	if f.CodeToClipboard && isText {
+		return copyRetrieved(body, "")
+	}
+	if f.CodeToClipboard {
+		return copyRetrieved(body, path.Base(url))
+	}
 	if overrideOut == "" && f.DownloadDir == "" && isText {
 		sink(body)
 		return 0
@@ -220,6 +249,33 @@ func emitPlain(
 		return 1
 	}
 	printInfo(savedPath)
+	return 0
+}
+
+// copyRetrieved puts a retrieved code's content on the clipboard, saving
+// nothing: text as text, an image as an image. name is "" for text.
+func copyRetrieved(data []byte, name string) int {
+	if len(data) > maxCodeToClipboard {
+		printError(fmt.Sprintf("-x: the content is over %s — fetch it with wcp <code>",
+			humanSize(maxCodeToClipboard)))
+		return 1
+	}
+	var err error
+	switch {
+	case name == "":
+		err = clipboard.Copy(string(data))
+	case bytes.HasPrefix(data, pngMagic):
+		err = clipboard.CopyImage(data)
+	default:
+		printError("-x puts only text or PNG images on the clipboard; " + name +
+			" is a file — fetch it with wcp <code>")
+		return 1
+	}
+	if err != nil {
+		printError("-x could not reach the clipboard; " + clipboard.Hint())
+		return 1
+	}
+	printInfo("copied to clipboard")
 	return 0
 }
 

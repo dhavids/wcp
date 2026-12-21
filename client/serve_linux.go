@@ -76,6 +76,16 @@ func removeServeAutostart(_ string) error {
 	return exec.Command("systemctl", "--user", "daemon-reload").Run()
 }
 
+// restartServeAutostart restarts the installed server so it runs an
+// updated binary; restarted is false when none is installed and running.
+func restartServeAutostart() (restarted bool, err error) {
+	if exec.Command("systemctl", "--user", "is-active", "--quiet", serveUnitName).
+		Run() != nil {
+		return false, nil
+	}
+	return true, systemctlUser("restart", serveUnitName)
+}
+
 // systemctlUser runs `systemctl --user args...`, returning its output as
 // the error when it fails.
 func systemctlUser(args ...string) error {

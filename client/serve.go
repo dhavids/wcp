@@ -86,6 +86,7 @@ func runServe(args []string) int {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stop
+		host.StopLog(dataDir)
 		os.Exit(0)
 	}()
 

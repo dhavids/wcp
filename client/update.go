@@ -16,16 +16,16 @@ import (
 // installed binary itself — the normal end-user case, with no repo
 // in sight — it self-updates from the latest GitHub release instead,
 // the same shape install.sh/install.ps1 use.
-func doUpdate() int {
+func doUpdate(beta bool) int {
 	srcPath, err := resolvedExecutable()
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
 
-	installed, err := exec.LookPath("wcp")
+	installed, err := installedWcp(srcPath)
 	if err != nil {
-		printError("wcp is not on your PATH yet — install it first")
+		printError(err.Error())
 		return 1
 	}
 	installedReal, err := filepath.EvalSymlinks(installed)
@@ -38,7 +38,7 @@ func doUpdate() int {
 	os.Remove(installedReal + ".old")
 
 	if installedReal == srcPath {
-		return selfUpdateFromRelease(installedReal)
+		return selfUpdateFromRelease(installedReal, beta)
 	}
 
 	same, err := filesEqual(srcPath, installedReal)
@@ -57,7 +57,45 @@ func doUpdate() int {
 	}
 	refreshAliases(filepath.Dir(installedReal))
 	printInfo("updated: " + installedReal)
+	restartAfterUpdate(installedReal)
 	return 0
+}
+
+// installedWcp finds the installed wcp: the one on PATH, else this
+// binary itself when it is an installed copy rather than a build in a
+// source checkout. A shell that skips the login profile, such as a
+// command run over ssh, may not have the install folder on PATH.
+func installedWcp(self string) (string, error) {
+	if found, err := exec.LookPath("wcp"); err == nil {
+		return found, nil
+	}
+	name := filepath.Base(self)
+	_, err := os.Stat(filepath.Join(filepath.Dir(self), "go.mod"))
+	if (name == "wcp" || name == "wcp.exe") && errors.Is(err, os.ErrNotExist) {
+		return self, nil
+	}
+	return "", errors.New("wcp is not installed yet — install it first")
+}
+
+// restartAfterUpdate restarts what still runs the old binary: the hotkey
+// daemon and this machine's installed server.
+func restartAfterUpdate(exePath string) {
+	if daemonRunning() {
+		stopRunningDaemon()
+		if err := startDaemonBackground(exePath); err != nil {
+			printWarn("could not restart the hotkey daemon: " + err.Error() +
+				" — it starts with the next wcp command")
+		} else {
+			printInfo("restarted the hotkey daemon")
+		}
+	}
+	restarted, err := restartServeAutostart()
+	switch {
+	case err != nil:
+		printWarn("the server still runs the old version: " + err.Error())
+	case restarted:
+		printInfo("restarted the wcp server")
+	}
 }
 
 // Helpers

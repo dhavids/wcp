@@ -14,24 +14,27 @@ const (
 	setupComposePath = "./docker-compose.yml"
 	setupDockerfile  = "./Dockerfile"
 	defaultContainer = "wcp"
-	releaseImage     = "ghcr.io/dhavids/wcp-server"
+	// containerUser is the uid and gid the image runs as (see
+	// dockerfileTemplate), which must own a mounted data folder
+	containerUser = 1000
+	releaseImage  = "ghcr.io/dhavids/wcp-server"
 )
 
 // setupFlagSet builds `--setup`'s flags — shared with helpText.
 func setupFlagSet() (
-	fs *flag.FlagSet, mode, dataDir, addr, container, network, hostIP *string,
+	fs *flag.FlagSet, mode, dataDir, addr, container, network *string,
 	build *bool,
 ) {
 	fs = flag.NewFlagSet("server --setup", flag.ContinueOnError)
 	mode = fs.String("mode", "", "install mode: bare or docker (prompted if omitted)")
-	dataDir = fs.String("data-dir", defaultDataDir, "bare metal mode: data directory")
+	dataDir = fs.String("data-dir", defaultDataDir,
+		"data directory; in docker mode a host folder to mount, instead of a volume")
 	addr = fs.String("addr", ":8081", "address to listen on")
 	container = fs.String("container", defaultContainer, "docker mode: container name")
-	network = fs.String("network", "", "deployment style: tailscale, direct, or domain")
-	hostIP = fs.String("host-ip", "", "network direct: this box's public IP")
+	network = fs.String("network", "", "deployment style: tailscale or domain")
 	build = fs.Bool("build", false,
 		"docker mode: build the image from source instead of pulling the release image")
-	return fs, mode, dataDir, addr, container, network, hostIP, build
+	return fs, mode, dataDir, addr, container, network, build
 }
 
 // runSetup backs `server --setup` — the interactive installer that
@@ -41,7 +44,7 @@ func setupFlagSet() (
 // nothing privileged happens without the person explicitly running
 // it themselves.
 func runSetup(args []string) int {
-	fs, mode, dataDir, addr, container, network, hostIP, build := setupFlagSet()
+	fs, mode, dataDir, addr, container, network, build := setupFlagSet()
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -56,7 +59,7 @@ func runSetup(args []string) int {
 		}
 	}
 
-	resolvedAddr, notes, err := applyNetworkMode(*network, *hostIP, chosen, *addr)
+	resolvedAddr, notes, err := applyNetworkMode(*network, chosen, *addr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -72,7 +75,14 @@ func runSetup(args []string) int {
 		if !*build && version != "dev" {
 			image = releaseImage + ":" + version
 		}
-		code = setupDocker(resolvedAddr, *container, image)
+		// A host folder only when asked for, so the sync can copy it
+		hostDir := ""
+		fs.Visit(func(fl *flag.Flag) {
+			if fl.Name == "data-dir" {
+				hostDir = *dataDir
+			}
+		})
+		code = setupDocker(resolvedAddr, *container, image, hostDir)
 	default:
 		fmt.Fprintf(
 			os.Stderr, "server: unknown install mode %q (want bare/docker)\n", chosen,
@@ -125,7 +135,19 @@ func setupBareMetal(dataDir, addr string) int {
 	return 0
 }
 
-func setupDocker(addr, container, image string) int {
+func setupDocker(addr, container, image, hostDir string) int {
+	if hostDir != "" {
+		if err := os.MkdirAll(hostDir, 0o700); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if os.Geteuid() == 0 {
+			if err := os.Chown(hostDir, containerUser, containerUser); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+	}
 	written := []string{setupComposePath}
 	if image == "" {
 		err := os.WriteFile(setupDockerfile, []byte(dockerfileTemplate), 0o644)
@@ -135,7 +157,7 @@ func setupDocker(addr, container, image string) int {
 		}
 		written = append([]string{setupDockerfile}, written...)
 	}
-	compose := renderComposeFile(container, addr, image)
+	compose := renderComposeFile(container, addr, image, hostDir)
 	if err := os.WriteFile(setupComposePath, []byte(compose), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

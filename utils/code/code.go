@@ -1,22 +1,58 @@
 // Package code recognises and splits wcp-host codes: p<n> (permanent),
-// t<n> (temporary) and s<5 chars> (public share), optionally addressed
+// day codes such as 20c (temporary: the third upload on the server's
+// 20th day), the older t<n>
+// temporary codes and s<6 chars> (public share), optionally addressed
 // as <user>/<code>. Codes are lowercase; matching ignores case.
 package code
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 // codeRE matches the codes the server issues, so a plain word is not
-// mistaken for one.
-var codeRE = regexp.MustCompile(`^(?i:p[0-9]+|t[0-9]+|s[0-9a-z]{5})$`)
+// mistaken for one. Share codes had 5 characters before v0.1.2; those
+// still match until they expire.
+var codeRE = regexp.MustCompile(`^(?i:p[0-9]+|t[0-9]+|s[0-9a-z]{5,6})$`)
 
 // Public functions
 
 // IsWcpHostCode reports whether candidate is shaped like a server code.
 func IsWcpHostCode(candidate string) bool {
-	return codeRE.MatchString(candidate)
+	if codeRE.MatchString(candidate) {
+		return true
+	}
+	_, _, ok := ParseDayCode(candidate)
+	return ok
+}
+
+// ParseDayCode splits a temporary code into its day, counted from 1 on
+// the day the server started, and its upload number on that day,
+// written as letters: a is 1, z is 26, aa is 27.
+func ParseDayCode(candidate string) (day, n int, ok bool) {
+	c := strings.ToLower(candidate)
+	i := strings.IndexFunc(c, func(r rune) bool { return r < '0' || r > '9' })
+	if i < 1 || i > 6 || c[0] == '0' || len(c)-i > 4 {
+		return 0, 0, false
+	}
+	day, _ = strconv.Atoi(c[:i])
+	for _, r := range c[i:] {
+		if r < 'a' || r > 'z' {
+			return 0, 0, false
+		}
+		n = n*26 + int(r-'a') + 1
+	}
+	return day, n, true
+}
+
+// FormatDayCode builds the temporary code for upload n on day.
+func FormatDayCode(day, n int) string {
+	var letters []byte
+	for ; n > 0; n = (n - 1) / 26 {
+		letters = append([]byte{byte('a' + (n-1)%26)}, letters...)
+	}
+	return strconv.Itoa(day) + string(letters)
 }
 
 // SplitWcpHostCode splits a wcp-host addressing string on its first

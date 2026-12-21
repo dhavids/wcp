@@ -10,12 +10,18 @@ import (
 	"strings"
 	"time"
 
+	wcpcode "wcp/utils/code"
 	"wcp/utils/config"
 	"wcp/utils/index"
+	"wcp/utils/rtlog"
 )
 
 // maxUploadBytes is wcp-host's per-upload cap (750MB).
 const maxUploadBytes = 750 << 20
+
+// maxLabelBytes caps an upload's encrypted label: a name or a short
+// text preview.
+const maxLabelBytes = 4 << 10
 
 // maxInviteBytes caps an encrypted join bundle, which holds a few short
 // strings.
@@ -26,12 +32,16 @@ const maxInviteBytes = 64 << 10
 type api struct {
 	store   *index.Store
 	dataDir string
+	guesses guessLimiter
+	log     *rtlog.ServerLog
 }
 
 // checkRow is one line of a `wcp check` listing.
 type checkRow struct {
 	Code       string    `json:"code"`
 	Filename   string    `json:"filename"`
+	Label      string    `json:"label,omitempty"`
+	Size       int64     `json:"size"`
 	UploadedAt time.Time `json:"uploaded_at"`
 }
 
@@ -46,8 +56,10 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{user}/invite", a.handleInvite)
 	mux.HandleFunc("GET /{user}/join/{code}", a.handleJoin)
 	a.browserRoutes(mux)
+	a.inboxRoutes(mux)
 	a.webRoutes(mux)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
+	mux.HandleFunc("DELETE /{user}/{code}", a.handleDelete)
 }
 
 // Helpers
@@ -94,18 +106,26 @@ func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	label := r.FormValue("label")
+	if len(label) > maxLabelBytes {
+		http.Error(w, "server: upload label too long", http.StatusBadRequest)
+		return
+	}
 	entry := index.Entry{
 		Filename:   r.FormValue("filename"),
+		Label:      label,
 		BlobRef:    blobRef,
 		UploadedAt: time.Now(),
 		Size:       header.Size,
 	}
 
-	code, err := a.addEntry(user, r.FormValue("mode"), entry)
+	mode := r.FormValue("mode")
+	code, err := a.addEntry(user, mode, entry)
 	if err != nil {
 		http.Error(w, err.Error(), httpStatus(err))
 		return
 	}
+	a.logUpload(r, user, mode, code, header.Size)
 	fmt.Fprint(w, code)
 }
 
@@ -190,6 +210,7 @@ func (a *api) handleJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		a.missed(r)
 		http.Error(w, "server: no such join code", http.StatusNotFound)
 		return
 	}
@@ -245,6 +266,7 @@ func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		a.missed(r)
 		http.Error(w, "server: no such code", http.StatusNotFound)
 		return
 	}
@@ -283,6 +305,18 @@ func (a *api) handleCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	window, err := readRetention(a.dataDir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	day, err := a.store.TempDay(time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Wcp-Day", strconv.Itoa(day))
+	w.Header().Set("Wcp-Retention-Days", strconv.Itoa(index.RetentionDays(window)))
 	writeCheckList(w, list)
 }
 
@@ -295,6 +329,8 @@ func writeCheckList(w http.ResponseWriter, list []index.CodeEntry) {
 		rows[i] = checkRow{
 			Code:       e.Code,
 			Filename:   e.Entry.Filename,
+			Label:      e.Entry.Label,
+			Size:       e.Entry.Size,
 			UploadedAt: e.Entry.UploadedAt,
 		}
 	}
@@ -309,6 +345,7 @@ func (a *api) authorized(w http.ResponseWriter, r *http.Request, user string) bo
 	if a.store.CheckToken(user, token) {
 		return true
 	}
+	a.missed(r)
 	http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 	return false
 }
@@ -320,7 +357,33 @@ func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	noReuse(w)
 	w.Write(data)
+}
+
+// handleDelete removes one of the user's own entries — a temp,
+// permanent or share code, or the buffer — and frees its space.
+func (a *api) handleDelete(w http.ResponseWriter, r *http.Request) {
+	user, code := r.PathValue("user"), strings.ToLower(r.PathValue("code"))
+	if !a.authorized(w, r, user) {
+		return
+	}
+
+	ok, err := a.store.Delete(user, code)
+	if err == nil && !ok && code != "buffer" {
+		// Codes issued before codes were lowercase start with a capital
+		ok, err = a.store.Delete(user, strings.ToUpper(code[:1])+code[1:])
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "server: no such code", http.StatusNotFound)
+		return
+	}
+	a.log.Event("delete", map[string]any{"ip": clientIP(r), "user": user, "code": code})
+	fmt.Fprint(w, "deleted")
 }
 
 // lookup resolves code against whichever store its leading letter
@@ -338,17 +401,18 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 	switch strings.ToLower(code[:min(len(code), 1)]) {
 	case "p":
 		return a.store.PermanentGet(user, code)
-	case "t":
-		window, err := readRetention(a.dataDir)
-		if err != nil {
-			return index.Entry{}, false, err
-		}
-		return a.store.TempGet(user, code, window, time.Now())
 	case "s":
 		return a.store.WebGet(user, code, time.Now())
-	default:
+	}
+	// Everything else a server issues is a temp code: a5, aa5, or t5
+	if !wcpcode.IsWcpHostCode(code) {
 		return index.Entry{}, false, nil
 	}
+	window, err := readRetention(a.dataDir)
+	if err != nil {
+		return index.Entry{}, false, err
+	}
+	return a.store.TempGet(user, code, window, time.Now())
 }
 
 func (a *api) listFor(user, kind string) ([]index.CodeEntry, error) {

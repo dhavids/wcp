@@ -68,6 +68,12 @@ func DownloadPathPath() string {
 	return filepath.Join(xdgConfigHome(), "wcp", "download-path")
 }
 
+// QueueDir returns the folder holding uploads waiting for their server,
+// honoring $XDG_CACHE_HOME.
+func QueueDir() string {
+	return filepath.Join(xdgCacheHome(), "wcp", "queue")
+}
+
 // HostPath returns the stored wcp-host endpoint file path, honoring
 // $XDG_CONFIG_HOME.
 func HostPath() string {
@@ -104,18 +110,11 @@ func DefaultDownloadDir() string {
 
 // ReadStoredKey returns the stored key, or "" if none is set.
 func ReadStoredKey() (string, error) {
-	data, err := os.ReadFile(KeyPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("config: reading stored key: %w", err)
-	}
-	return strings.TrimRight(string(data), "\n"), nil
+	return readSecret(KeyPath())
 }
 
 // WriteStoredKey validates and writes the key 0600 — no more exposed
-// than an SSH private key. A stored key must start with a literal "A"
+// than an SSH private key — and sealed when the keychain is on. A stored key must start with a literal "A"
 // so a `crid` string (`<username>-<key>`) can always be split on the
 // first "-A", unambiguous even if the username contains a dash.
 func WriteStoredKey(key string) error {
@@ -131,14 +130,7 @@ func WriteStoredKey(key string) error {
 		return errors.New("config: a stored key must start with 'A'")
 	}
 
-	path := KeyPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(key+"\n"), 0o600); err != nil {
-		return fmt.Errorf("config: writing stored key: %w", err)
-	}
-	return nil
+	return writeSecret(KeyPath(), key)
 }
 
 // HasStoredKey reports whether a stored key file exists, without reading
@@ -226,6 +218,9 @@ func ValidateUsername(username string) error {
 	}
 	if len(username) > MaxUsernameLen {
 		return fmt.Errorf("config: a username is at most %d characters", MaxUsernameLen)
+	}
+	if username == "share" {
+		return errors.New(`config: "share" is reserved for the page that opens shares`)
 	}
 	for _, r := range username {
 		isLower := r >= 'a' && r <= 'z'
@@ -397,26 +392,13 @@ func DeleteStoredHost() error {
 // ReadStoredToken returns the stored wcp-host access token, or "" if
 // none is set.
 func ReadStoredToken() (string, error) {
-	data, err := os.ReadFile(TokenPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("config: reading stored token: %w", err)
-	}
-	return strings.TrimSpace(string(data)), nil
+	return readSecret(TokenPath())
 }
 
-// WriteStoredToken stores token, readable by this user only.
+// WriteStoredToken stores token, readable by this user only, and
+// sealed by the OS keychain when that is on.
 func WriteStoredToken(token string) error {
-	path := TokenPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
-		return fmt.Errorf("config: writing stored token: %w", err)
-	}
-	return nil
+	return writeSecret(TokenPath(), token)
 }
 
 // DeleteStoredToken removes the stored access token, reporting

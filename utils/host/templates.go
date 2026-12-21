@@ -46,13 +46,17 @@ WantedBy=multi-user.target
 
 // renderComposeFile builds the Docker mode compose file, pulling image
 // or building from source when image is "". Data lives at /data inside
-// the container, backed by a named volume. The container shares the
-// host's network and listens on addr itself, so it can wait for a
-// Tailscale address that is not up yet at boot.
-func renderComposeFile(container, addr, image string) string {
+// the container, backed by hostDir when given, else a named volume. The
+// container shares the host's network and listens on addr itself, so it
+// can wait for a Tailscale address that is not up yet at boot.
+func renderComposeFile(container, addr, image, hostDir string) string {
 	source := "build: ."
 	if image != "" {
 		source = "image: " + image
+	}
+	mount, volumes := "wcp-data:/data", "\nvolumes:\n  wcp-data:\n"
+	if hostDir != "" {
+		mount, volumes = hostDir+":/data", ""
 	}
 	return fmt.Sprintf(`services:
   %s:
@@ -61,10 +65,7 @@ func renderComposeFile(container, addr, image string) string {
     restart: unless-stopped
     network_mode: host
     volumes:
-      - wcp-data:/data
+      - %s
     command: ["-data-dir", "/data", "-addr", %q]
-
-volumes:
-  wcp-data:
-`, container, source, container, addr)
+%s`, container, source, container, mount, addr, volumes)
 }

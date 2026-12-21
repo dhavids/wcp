@@ -16,8 +16,12 @@ import (
 const (
 	// ConnectTimeout bounds TCP/TLS connection setup only.
 	ConnectTimeout = 10 * time.Second
-	// RetrieveMaxTime bounds a whole retrieval.
+	// RetrieveMaxTime bounds a small request: a check, an invite or a
+	// buffer pull.
 	RetrieveMaxTime = 30 * time.Second
+	// DownloadMaxTime bounds fetching a code, as long as an upload, so
+	// anything that went up can come back down.
+	DownloadMaxTime = 300 * time.Second
 	// UploadMaxTime bounds a whole upload.
 	UploadMaxTime = 300 * time.Second
 	// BufferMaxTime bounds a buffer push, which is useless once stale.
@@ -48,7 +52,7 @@ func Retrieve(
 		return nil, "", fmt.Errorf("backend: building request: %w", err)
 	}
 
-	resp, err := client(RetrieveMaxTime).Do(req)
+	resp, err := client(DownloadMaxTime).Do(req)
 	if err != nil {
 		return nil, "", requestError("retrieval request", err)
 	}

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -139,6 +140,46 @@ func detachConsole(dataDir string) error {
 	log.SetOutput(logFile)
 	pid := []byte(strconv.Itoa(os.Getpid()))
 	return os.WriteFile(filepath.Join(dataDir, "serve.pid"), pid, 0o644)
+}
+
+// restartServeAutostart restarts the server the startup task runs, so it
+// runs an updated binary; restarted is false when no task server is
+// running. It first asks the task to start while it still runs, a no-op
+// that fails only when this user may not start it, so the server is
+// never left stopped.
+func restartServeAutostart() (restarted bool, err error) {
+	pid := taskServerPID()
+	if pid == 0 {
+		return false, nil
+	}
+	start := "Start-ScheduledTask -TaskName " + psQuote(serveTaskName)
+	if powershell(start) != nil {
+		return true, errors.New("this account may not restart the startup task — " +
+			"the old server runs until Windows restarts, or run wcp --update in an " +
+			"admin shell")
+	}
+	terminate(pid)
+	for i := 0; i < 50 && processAlive(pid); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return true, powershell(start)
+}
+
+// taskServerPID finds the server the startup task runs, whatever data
+// folder it uses, by the command line of the task's action; 0 when the
+// task or its server isn't running.
+func taskServerPID() int {
+	script := "$t = Get-ScheduledTask -TaskName " + psQuote(serveTaskName) +
+		" -ErrorAction SilentlyContinue; if ($t -and $t.State -eq 'Running') { " +
+		"$exe = $t.Actions[0].Execute; Get-CimInstance Win32_Process | " +
+		"Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match ' serve ' } | " +
+		"Select-Object -First 1 -ExpandProperty ProcessId }"
+	out, err := exec.Command("powershell", "-NoProfile", "-Command", script).Output()
+	if err != nil {
+		return 0
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return pid
 }
 
 // stopServe ends a background server started earlier, if one is running.

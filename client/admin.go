@@ -28,7 +28,9 @@ const (
   reset <user>               new token and a join line; signs out every
                              device and browser of that user
   quota <user> <size>        change a user's storage cap, e.g. 2gb
-  retention <duration>       change how long temp codes last, e.g. 24h
+  retention <days>           change how many days temp codes last, e.g. 7
+  log [n] [-f]               the server's last 20 (or n) requests; -f
+                             keeps printing new ones
 `
 )
 
@@ -66,10 +68,34 @@ func runAdmin(args []string) int {
 		return target.run("--set-quota", rest...)
 	case cmd == "retention" && len(rest) == 1:
 		return target.run("--set-retention", rest...)
+	case cmd == "log":
+		return runAdminLog(target, rest)
 	default:
 		fmt.Print(adminUsage)
 		return 2
 	}
+}
+
+// runAdminLog prints the server's request log: the last 20 lines, or
+// the last n, and with -f keeps printing new ones.
+func runAdminLog(target adminTarget, args []string) int {
+	lines, follow := "20", false
+	for _, arg := range args {
+		switch {
+		case arg == "-f" || arg == "--follow":
+			follow = true
+		case strings.Trim(arg, "0123456789") == "":
+			lines = arg
+		default:
+			fmt.Print(adminUsage)
+			return 2
+		}
+	}
+	runArgs := []string{"-lines", lines}
+	if follow {
+		runArgs = append(runArgs, "-follow")
+	}
+	return target.run("--show-log", runArgs...)
 }
 
 // runAdminReset issues user a new token and prints a join line for it.
@@ -151,14 +177,28 @@ func parseAdminTarget(args []string) ([]string, adminTarget, error) {
 	}
 	if target.container != "" || target.dataDir != "" {
 		if target.dataDir != "" {
-			own, _ := hostDataDir()
-			target.system = target.dataDir != own
+			target.system = !canWriteDir(target.dataDir)
 		}
 		return rest, target, target.check()
 	}
 	found, err := findAdminTarget()
 	found.host = target.host
 	return rest, found, err
+}
+
+// canWriteDir reports whether this user can write in dir; a folder not
+// made yet counts as theirs.
+func canWriteDir(dir string) bool {
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return true
+	}
+	probe, err := os.CreateTemp(dir, ".wcp-write-check-*")
+	if err != nil {
+		return false
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+	return true
 }
 
 // findAdminTarget looks for a running Docker container named wcp, then

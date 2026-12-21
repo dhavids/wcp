@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -129,8 +130,7 @@ func runJoin(args []string) int {
 	defer cancel()
 	sealed, err := backend.TakeInvite(ctx, hostURL, user, code)
 	if errors.Is(err, backend.ErrNotFound) {
-		printError("this join line was already used, replaced by a newer one, or " +
-			"has expired — ask for a new one")
+		printError("This join line is no longer valid. Ask for a new one.")
 		return 1
 	}
 	if err != nil {
@@ -148,9 +148,6 @@ func runJoin(args []string) int {
 		return 1
 	}
 
-	if old, _ := config.ReadStoredUser(); old != "" && old != user {
-		printWarn("replacing this device's login as " + old)
-	}
 	if bundle.Key == "" {
 		if bundle.Key, _ = config.ReadStoredKey(); bundle.Key == "" {
 			printWarn("this line carries no key — copy it from another of your " +
@@ -162,6 +159,9 @@ func runJoin(args []string) int {
 		return 1
 	}
 	printInfo(fmt.Sprintf("signed in as %s on %s", user, bundle.Host))
+	if signedInToSeveral() {
+		printInfo("Added. wcp hosts lists your servers.")
+	}
 	return checkLogin(bundle.User, bundle.Token)
 }
 
@@ -267,6 +267,10 @@ func parseJoinLine(line string) (hostURL, user, code, key string, err error) {
 
 // storeLogin saves bundle as this device's host, user, token and key.
 func storeLogin(bundle joinBundle) error {
+	// Keep the login being replaced as its own saved server
+	if err := config.SaveActiveProfile(); err != nil {
+		return err
+	}
 	if err := config.WriteStoredHost(bundle.Host); err != nil {
 		return err
 	}
@@ -277,9 +281,12 @@ func storeLogin(bundle joinBundle) error {
 		return err
 	}
 	if bundle.Key == "" {
-		return nil
+		os.Remove(config.KeyPath())
+	} else if err := config.WriteStoredKey(bundle.Key); err != nil {
+		return err
 	}
-	return config.WriteStoredKey(bundle.Key)
+	_, err := config.AddActiveProfile()
+	return err
 }
 
 // serverListening reports whether something accepts connections on

@@ -1,6 +1,7 @@
 # Builds and publishes a release for every pushed v* tag: client binaries
 # for each platform, wcp-server binaries for Linux, checksums.txt, and the
-# wcp-server image on ghcr.io.
+# wcp-server image on ghcr.io. A tag with a suffix (v0.1.2-beta.1) is a
+# pre-release: its image is tagged beta, never latest.
 name: release
 
 on:
@@ -44,7 +45,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag $pre \
             --title "$GITHUB_REF_NAME" --notes "wcp $GITHUB_REF_NAME"
 
   image:
@@ -72,4 +75,4 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ghcr.io/dhavids/wcp-server:${{ github.ref_name }}
-            ghcr.io/dhavids/wcp-server:latest
+            ghcr.io/dhavids/wcp-server:${{ contains(github.ref_name, '-') && 'beta' || 'latest' }}
