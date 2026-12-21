@@ -20,6 +20,8 @@
   // while unlocked
   let pageUser = "";
   let login = null;
+  // inboxPair is the inbox key pair, opened once per unlock
+  let inboxPair = null;
 
   function show(view) {
     for (const el of document.querySelectorAll("[data-view]")) el.hidden = el.id !== view;
@@ -210,6 +212,7 @@
   function signedOut(message) {
     localStorage.removeItem(storageKey(pageUser));
     login = null;
+    inboxPair = null;
     showSignin();
     fail("signin-error", message);
   }
@@ -369,9 +372,159 @@
       fill($("list-temp"), temp);
       fill($("list-perm"), perm);
       fillBuffer(await bufferRows(base));
+      fillInbox(await inboxRows(base));
     } catch (err) {
       fail("list-error", err.message);
     }
+  }
+
+  // The inbox: what others posted or sent through an upload link,
+  // sealed to the user's inbox key, whose private half the server keeps
+  // sealed with the user's key
+
+  // inboxKeys returns the inbox key pair, or null before any is set up
+  async function inboxKeys(base) {
+    if (inboxPair) return inboxPair;
+    const resp = await request(base + "/keys");
+    if (resp.status === 404) return null;
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const keys = await resp.json();
+    const opened = WcpCrypto.decrypt(keys.sealed_private, login.key);
+    inboxPair = {
+      publicKey: fromBase64(keys.public),
+      secretKey: fromBase64(new TextDecoder().decode(opened)),
+    };
+    return inboxPair;
+  }
+
+  async function inboxRows(base) {
+    const keys = await inboxKeys(base);
+    if (!keys) return [];
+    const resp = await request(base + "/inbox");
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const rows = await resp.json();
+    for (const row of rows) {
+      let label = null;
+      try {
+        label = WcpBox.open(fromBase64(row.label || ""), keys.publicKey, keys.secretKey);
+      } catch (err) {
+        // A damaged label leaves just this row unreadable
+      }
+      const text = label ? new TextDecoder().decode(label) : "";
+      const parts = text.split(":");
+      row.name = parts.length >= 3 ? parts.slice(2).join(":") : "(unreadable)";
+      if (parts[0] === "text") row.name = "\u201c" + row.name + "\u201d";
+    }
+    return rows;
+  }
+
+  // loadInboxItem fetches and opens one inbox item
+  async function loadInboxItem(id) {
+    const base = "/" + encodeURIComponent(pageUser);
+    const resp = await request(base + "/inbox/" + id);
+    if (resp.status === 404) throw new Error("This item is gone from your inbox.");
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const keys = await inboxKeys(base);
+    const plain = WcpBox.open(new Uint8Array(await resp.arrayBuffer()),
+      keys.publicKey, keys.secretKey);
+    if (!plain) throw new Error("Your inbox key does not open this item.");
+    return plain;
+  }
+
+  function fillInbox(rows) {
+    const body = $("list-inbox");
+    body.replaceChildren();
+    if (!rows.length) {
+      body.append(el("tr", {}, [el("td", { className: "empty", colSpan: 4,
+        textContent: "Nothing here." })]));
+      return;
+    }
+    rows.sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at));
+    const extra = [];
+    for (const row of rows) {
+      const open = el("button", { type: "button", className: "small",
+        textContent: "Open" });
+      open.onclick = () => open === openedButton ? closeViewer() :
+        openEntry("inbox " + row.id, row.name, open, () => loadInboxItem(row.id));
+      const keep = el("button", { type: "button", className: "small quiet",
+        textContent: "Keep" });
+      const remove = el("button", { type: "button", className: "small quiet danger",
+        textContent: "Delete" });
+      remove.onclick = () => removeInboxItem(row.id);
+      const actions = el("td", { className: "actions" }, [open, keep, remove]);
+      keep.onclick = () => {
+        const choices = [["Temporary", "temp"], ["Permanent", "permanent"]].map(
+          ([text, mode]) => {
+            const button = el("button", { type: "button", className: "small quiet",
+              textContent: text });
+            button.onclick = () => keepInboxItem(row, mode);
+            return button;
+          });
+        const cancel = el("button", { type: "button", className: "small quiet",
+          textContent: "Cancel" });
+        cancel.onclick = () => actions.replaceChildren(open, keep, remove);
+        actions.replaceChildren(...choices, cancel);
+      };
+      const file = el("td", { className: "file" }, [row.name, el("span",
+        { className: "from", textContent: " from " + row.from })]);
+      file.title = row.name + " from " + row.from;
+      const tr = el("tr", {}, [
+        el("td", { className: "code", textContent: row.id }),
+        file,
+        el("td", { className: "when", textContent: shortDate(new Date(row.sent_at)) }),
+        actions,
+      ]);
+      if (body.children.length >= SHOWN_ROWS) extra.push(tr);
+      body.append(tr);
+    }
+    if (extra.length) addShowAll(body, extra);
+  }
+
+  // keepInboxItem stores an inbox item as a temporary or permanent code,
+  // then removes it from the inbox
+  async function keepInboxItem(row, mode) {
+    fail("list-error", "");
+    try {
+      const plain = await loadInboxItem(row.id);
+      const newline = plain.indexOf(10);
+      let label;
+      if (newline > 0 && NAME_PREFIX.every((b, i) => plain[i] === b)) {
+        const name = new TextDecoder().decode(plain.subarray(NAME_PREFIX.length,
+          newline));
+        label = sealLabel("name", plain.length - newline - 1, name);
+      } else {
+        let text = null;
+        try {
+          text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
+        } catch (err) {
+          // Not text: listed as data
+        }
+        label = text === null ? sealLabel("data", plain.length, "") :
+          sealLabel("text", plain.length, preview(text));
+      }
+      await saveUpload(plain, label, mode);
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/inbox/" +
+        row.id, { method: "DELETE" });
+      if (!resp.ok && resp.status !== 404) throw new Error(await errorText(resp));
+    } catch (err) {
+      fail("list-error", err.message);
+      return;
+    }
+    refresh();
+  }
+
+  async function removeInboxItem(id) {
+    if (!confirm("Delete inbox item " + id + "?")) return;
+    fail("list-error", "");
+    try {
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/inbox/" + id,
+        { method: "DELETE" });
+      if (!resp.ok && resp.status !== 404) throw new Error(await errorText(resp));
+    } catch (err) {
+      fail("list-error", err.message);
+      return;
+    }
+    refresh();
   }
 
   // bufferRows asks what the buffer holds; a server too old to say
@@ -604,8 +757,27 @@
     openedButton = null;
   }
 
+  // loadEntry fetches and decrypts one of the user's codes
+  async function loadEntry(code) {
+    const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code);
+    if (resp.status === 404) {
+      throw new Error(code === "buffer" ? "Your buffer is empty." :
+        "This entry is gone. It may have expired.");
+    }
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    $("viewer-status").textContent = "Decrypting…";
+    await pause();
+    try {
+      return unseal(bytes, login.key);
+    } catch (err) {
+      throw new Error("Your key does not open this entry. It may have been " +
+        "uploaded with a different key.");
+    }
+  }
+
   // openEntry fetches, opens and shows an entry in a row under its own
-  async function openEntry(code, filename, button) {
+  async function openEntry(code, filename, button, load = loadEntry) {
     closeViewer();
     const viewer = $("viewer");
     const cell = el("td", { colSpan: 4 }, [viewer]);
@@ -619,27 +791,27 @@
     $("viewer-status").textContent = "Fetching…";
     viewer.scrollIntoView({ behavior: "smooth", block: "nearest" });
     try {
-      const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code);
-      if (resp.status === 404) {
-        throw new Error(code === "buffer" ? "Your buffer is empty." :
-          "This entry is gone. It may have expired.");
-      }
-      if (!resp.ok) throw new Error(await errorText(resp));
-      const bytes = new Uint8Array(await resp.arrayBuffer());
-      $("viewer-status").textContent = "Decrypting…";
-      await pause();
-      let plain;
-      try {
-        plain = unseal(bytes, login.key);
-      } catch (err) {
-        throw new Error("Your key does not open this entry. It may have been " +
-          "uploaded with a different key.");
-      }
+      const plain = await load(code);
       render($("viewer-result"), plain, (filename || code).replace(/\.txt$/, ""));
     } catch (err) {
       fail("viewer-error", err.message);
     }
     $("viewer-status").textContent = "";
+  }
+
+  // saveUpload encrypts plain with the user's key and stores it as
+  // mode (temp, permanent or buffer), returning its code
+  async function saveUpload(plain, label, mode, sending) {
+    const form = new FormData();
+    form.append("user", pageUser);
+    form.append("mode", mode);
+    form.append("filename", "");
+    form.append("label", label);
+    form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
+    if (sending) sending();
+    const resp = await request("/upload", { method: "POST", body: form });
+    if (!resp.ok) throw new Error(await errorText(resp));
+    return (await resp.text()).trim();
   }
 
   async function upload(event) {
@@ -675,18 +847,10 @@
 
     status.textContent = "Encrypting…";
     await pause();
-    const form = new FormData();
-    form.append("user", pageUser);
-    form.append("mode", mode);
-    form.append("filename", "");
-    form.append("label", label);
-    form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
-
-    status.textContent = "Uploading…";
     try {
-      const resp = await request("/upload", { method: "POST", body: form });
-      if (!resp.ok) throw new Error(await errorText(resp));
-      const code = (await resp.text()).trim();
+      const code = await saveUpload(plain, label, mode, () => {
+        status.textContent = "Uploading…";
+      });
       status.textContent = code === "buffer" ? "Saved to your buffer." :
         "Saved as " + pageUser + "/" + code + ".";
     } catch (err) {

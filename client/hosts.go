@@ -128,7 +128,8 @@ func pickProfile(profiles []config.Profile, arg string) (config.Profile, error) 
 		if strings.TrimSuffix(p.Host, "/") == strings.TrimSuffix(arg, "/") {
 			return p, nil
 		}
-		if strings.Contains(p.Host, arg) || strings.Contains(serverName(p.Host, profiles), arg) {
+		name := serverName(p.Host, profiles)
+		if strings.Contains(p.Host, arg) || strings.Contains(name, arg) {
 			matches = append(matches, p)
 		}
 	}

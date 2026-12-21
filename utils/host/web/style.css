@@ -187,6 +187,7 @@ td.actions { width: 13rem; white-space: nowrap; }
   background: var(--panel);
   white-space: pre-wrap;
 }
+td.file .from { color: var(--muted); font-size: 0.9rem; }
 #ask-status code { word-break: break-all; }
 td.empty { color: var(--muted); font-size: 0.9rem; text-align: left; }
 td.actions button + button { margin-left: 0.35rem; }

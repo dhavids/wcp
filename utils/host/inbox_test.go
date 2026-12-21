@@ -21,7 +21,9 @@ func TestPostAndInbox(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	a.routes(mux)
-	call := func(method, path, token string, body *bytes.Buffer, ctype string) *httptest.ResponseRecorder {
+	call := func(
+		method, path, token string, body *bytes.Buffer, ctype string,
+	) *httptest.ResponseRecorder {
 		t.Helper()
 		if body == nil {
 			body = &bytes.Buffer{}
@@ -69,10 +71,12 @@ func TestPostAndInbox(t *testing.T) {
 	if len(items) != 1 || items[0]["from"] != "bob" || items[0]["blob_ref"] != "" {
 		t.Fatalf("inbox list: %s", rec.Body)
 	}
-	if rec := call("GET", "/alice/inbox/1", aliceToken, nil, ""); rec.Body.String() != "sealed-body" {
+	rec = call("GET", "/alice/inbox/1", aliceToken, nil, "")
+	if rec.Body.String() != "sealed-body" {
 		t.Fatalf("inbox get: %d %s", rec.Code, rec.Body)
 	}
-	if rec := call("GET", "/alice/inbox", bobToken, nil, ""); rec.Code != http.StatusUnauthorized {
+	rec = call("GET", "/alice/inbox", bobToken, nil, "")
+	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("bob listing alice's inbox: %d", rec.Code)
 	}
 	if rec := call("DELETE", "/alice/inbox/1", aliceToken, nil, ""); rec.Code != 200 {

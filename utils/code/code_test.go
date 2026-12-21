@@ -5,7 +5,8 @@ import "testing"
 func TestIsWcpHostCode(t *testing.T) {
 	cases := map[string]bool{
 		"p1": true, "p42": true, "t10": true, "sbhyf2": true, "sbhyf2k": true,
-		"P1": true, "T3": true, "1a": true, "20c": true, "31aa": true, "4B": true, "32a": true, "123a": true,
+		"P1": true, "T3": true, "1a": true, "20c": true, "31aa": true, "4B": true,
+		"32a": true, "123a": true,
 		"Tuesday": false, "sab12": false, "sbhyf2kq": false, "wbhyf": false,
 		"p": false, "s-abcd": false, "20": false, "a": false,
 		"0a": false, "05a": false, "2a1": false, "2abcde": false,

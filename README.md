@@ -225,6 +225,7 @@ open it:
 ```
 wcp post bob report.pdf        # into bob's inbox (bob runs wcp inbox once first)
 wcp inbox                      # what others sent you; wcp inbox 1 opens it
+wcp inbox keep 1               # move it to a temp code (-p for permanent)
 ```
 
 To get a file from someone who doesn't use wcp:
@@ -236,7 +237,8 @@ wcp request list                   # your links and whether they were used
 
 The link works once, for 24 hours unless `--expires` says otherwise, and
 needs no login. What they send lands in `wcp inbox`. Your web page has a
-"Request a file" box that does the same.
+"Request a file" box that does the same, and an Inbox list with Open,
+Keep and Delete.
 
 On more than one server:
 
