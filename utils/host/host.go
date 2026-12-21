@@ -47,6 +47,8 @@ func Run(args []string, buildVersion string) int {
 			return runSetQuota(args[1:])
 		case "--show-log":
 			return runShowLog(args[1:])
+		case "--set-routes":
+			return runSetRoutes(args[1:])
 		case "--setup":
 			return runSetup(args[1:])
 		case "--version":

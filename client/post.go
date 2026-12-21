@@ -157,8 +157,8 @@ func runInbox(args []string) int {
 // postLogin returns the active login, which post and inbox need with
 // its stored key.
 func postLogin() (host, user, token string, ok bool) {
-	host, err := config.ReadStoredHost()
-	if err != nil || host == "" {
+	host, err := resolveWcpHost(&Flags{})
+	if err != nil {
 		printError("Not signed in to a server. Run wcp join <line> first.")
 		return "", "", "", false
 	}

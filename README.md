@@ -199,6 +199,18 @@ Manage the server with the same `wcp add` / `wcp admin` on that
 machine, passing the public address with `--host` so join lines use
 it. Through Cloudflare an upload can be up to about 75 MB.
 
+With both `--public-host` and `--tailnet-port`, setup tells the server
+both addresses. Signed-in devices learn them and use the tailnet one
+whenever they can reach it, so larger uploads go through there, and
+the public one otherwise. Codes and links you hand out always use the
+public address. To change the addresses later:
+
+```
+wcp admin routes                                  # show them
+wcp admin routes --tailnet https://box.ts.net:8443
+wcp admin routes --public none                    # clear one
+```
+
 ## Common Commands
 
 ```
@@ -245,7 +257,8 @@ On more than one server:
 
 ```
 wcp join <line>                # a second join line adds a server
-wcp hosts                      # list them; * is the one in use
+wcp hosts                      # list them; * is the one in use,
+                               # with the route (tailnet or public)
 wcp switch cp-test             # use another (by number, name or URL)
 wcp leave 2                    # sign this device out of one
 ```

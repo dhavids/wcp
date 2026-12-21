@@ -81,6 +81,8 @@ Steps (run in this order by default):
   serve         Tailscale Serve on --tailnet-port (skipped without it)
   tunnel        Publish --public-host through a Cloudflare Tunnel (skipped
                 without it)
+  routes        Tell the server its public and tailnet addresses, so
+                devices can pick the tailnet one when they are on it
   verify        Check the server answers locally, on the tailnet and at
                 --public-host
 STEPS
@@ -219,6 +221,32 @@ step_tunnel() {
     else
         tunnel_with_server_repo
     fi
+}
+
+step_routes() {
+    local args=()
+    [ -n "$PUBLIC_HOST" ] && args+=(-public "https://$PUBLIC_HOST")
+    [ -n "$TAILNET_PORT" ] && args+=(-tailnet "https://$(tailnet_name):$TAILNET_PORT")
+    if [ "${#args[@]}" -eq 0 ]; then
+        print_info "routes: no --public-host or --tailnet-port, skipping"
+        return
+    fi
+    if [ "$MODE" = "docker" ]; then
+        local name
+        name="$(sed -n 's/^ *container_name: *//p' docker-compose.yml | head -1)"
+        docker exec "${name:-wcp}" /wcp-server --set-routes -data-dir /data "${args[@]}" ||
+            print_warn "routes: the server image is too old to record routes"
+        return
+    fi
+    # The unit's ExecStart names the binary and data folder the service uses
+    local unit_exec server_bin dir
+    unit_exec="$(sed -n 's/^ExecStart=//p' wcp-server.service | head -1)"
+    server_bin="${unit_exec%% *}"
+    dir="$(sed -n 's/.*-data-dir \([^ ]*\).*/\1/p' <<< "$unit_exec")"
+    dir="${dir:-/var/lib/wcp}"
+    "$server_bin" --set-routes -data-dir "$dir" "${args[@]}"
+    # The service reads routes.json as whoever owns its data folder
+    chown --reference="$dir" "$dir/routes.json"
 }
 
 step_verify() {
@@ -427,6 +455,7 @@ should_run "generate"     && step_generate
 should_run "up"           && step_up
 should_run "serve"        && step_serve
 should_run "tunnel"       && step_tunnel
+should_run "routes"       && step_routes
 should_run "verify"       && step_verify
 
 print_info "done. Add users with the wcp client, as printed above."

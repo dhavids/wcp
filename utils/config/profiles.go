@@ -140,7 +140,7 @@ func activeMarkerPath() string {
 }
 
 func loginPaths() []string {
-	return []string{HostPath(), UserPath(), TokenPath(), KeyPath()}
+	return []string{HostPath(), UserPath(), TokenPath(), KeyPath(), RoutesPath()}
 }
 
 func profilePaths(n int) []string {
@@ -148,6 +148,7 @@ func profilePaths(n int) []string {
 	return []string{
 		filepath.Join(dir, "host"), filepath.Join(dir, "user"),
 		filepath.Join(dir, "token"), filepath.Join(dir, "key"),
+		filepath.Join(dir, "routes"),
 	}
 }
 
@@ -227,14 +228,14 @@ func copyLogin(from, to []string) error {
 	return nil
 }
 
-// readLine returns a small file's content without surrounding space,
-// or "" when it is missing.
 // secretOrEmpty reads a token or key file, "" when it can't be opened.
 func secretOrEmpty(path string) string {
 	value, _ := readSecret(path)
 	return value
 }
 
+// readLine returns a small file's content without surrounding space,
+// or "" when it is missing.
 func readLine(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {

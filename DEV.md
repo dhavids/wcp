@@ -360,6 +360,15 @@ server --set-quota <user> <size>
   -data-dir string
     	data directory (indexes + blobs) (default "/var/lib/wcp")
 
+server --set-routes
+    record the public and tailnet addresses devices use
+  -data-dir string
+    	data directory (indexes + blobs) (default "/var/lib/wcp")
+  -public string
+    	the public https address, or none to clear it
+  -tailnet string
+    	the tailnet https address, or none to clear it
+
 server --setup
     generate bare metal or Docker install files
   -addr string

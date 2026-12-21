@@ -285,6 +285,11 @@ func uploadToWcpHost(
 		printError(err.Error())
 		return "", 1
 	}
+	if tailnet, public := onPublicRoute(host); public && len(body) > publicUploadLimit {
+		printError("Uploads over about 75 MB need the tailnet, and " + tailnet +
+			" can't be reached from here. Connect to the tailnet and try again.")
+		return "", 1
+	}
 
 	assigned, err := backend.UploadWcpHost(
 		ctx, host, user, token, cfg.wcpMode, uploadFilename, label,
@@ -292,7 +297,8 @@ func uploadToWcpHost(
 	)
 	down := errors.Is(err, backend.ErrUnreachable) || errors.Is(err, backend.ErrNoServer)
 	if down && cfg.wcpMode != "buffer" {
-		return queueFailedUpload(f, cfg, host, user, body, uploadFilename, label, emitKey)
+		stored, _ := storedWcpHost(f)
+		return queueFailedUpload(f, cfg, stored, user, body, uploadFilename, label, emitKey)
 	}
 	if err != nil && cfg.wcpMode == "buffer" && ctx.Err() == context.DeadlineExceeded {
 		printError(fmt.Sprintf("the buffer push gave up after %s — too large for "+
@@ -313,10 +319,12 @@ func uploadToWcpHost(
 		return "", 0
 	}
 
-	out := emitWcpHostResult(f, host, user, assigned, emitKey)
+	// Codes and links go to others, who use the public address
+	shown := publicWcpHost(f)
+	out := emitWcpHostResult(f, shown, user, assigned, emitKey)
 	share := cfg.wcpMode == "web" || cfg.wcpMode == "once"
 	if share && emitKey != "" && !f.Link {
-		printInfo("browser link: " + shareLink(host, user, assigned, emitKey))
+		printInfo("browser link: " + shareLink(shown, user, assigned, emitKey))
 	}
 	return out, 0
 }

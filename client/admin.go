@@ -31,6 +31,9 @@ const (
   retention <days>           change how many days temp codes last, e.g. 7
   log [n] [-f]               the server's last 20 (or n) requests; -f
                              keeps printing new ones
+  routes [--public <url>] [--tailnet <url>]
+                             show or record the addresses devices use;
+                             none clears one
 `
 )
 
@@ -70,10 +73,26 @@ func runAdmin(args []string) int {
 		return target.run("--set-retention", rest...)
 	case cmd == "log":
 		return runAdminLog(target, rest)
+	case cmd == "routes" && validRouteArgs(rest):
+		return target.run("--set-routes", rest...)
 	default:
 		fmt.Print(adminUsage)
 		return 2
 	}
+}
+
+// validRouteArgs reports whether args are only --public and --tailnet,
+// each with a value.
+func validRouteArgs(args []string) bool {
+	if len(args)%2 != 0 {
+		return false
+	}
+	for i := 0; i < len(args); i += 2 {
+		if name := strings.TrimLeft(args[i], "-"); name != "public" && name != "tailnet" {
+			return false
+		}
+	}
+	return true
 }
 
 // runAdminLog prints the server's request log: the last 20 lines, or
@@ -108,7 +127,7 @@ func runAdminReset(target adminTarget, user string) int {
 	}
 	hostURL := target.host
 	if hostURL == "" {
-		hostURL, _ = resolveWcpHost(&Flags{})
+		hostURL = publicWcpHost(&Flags{})
 	}
 	if hostURL == "" {
 		hostURL = tailnetHostURL(defaultServePort)

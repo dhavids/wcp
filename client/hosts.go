@@ -27,12 +27,13 @@ func runHosts(args []string) int {
 		return 0
 	}
 	for _, p := range profiles {
-		mark := " "
+		mark, route := " ", ""
 		if p.N == active {
 			mark = "*"
+			route = activeRoute(p)
 		}
-		fmt.Printf("%d%s %-10s %s @ %s\n", p.N, mark,
-			serverName(p.Host, profiles), p.User, p.Host)
+		fmt.Printf("%d%s %-10s %s @ %s%s\n", p.N, mark,
+			serverName(p.Host, profiles), p.User, p.Host, route)
 	}
 	return 0
 }
@@ -211,4 +212,19 @@ func printMiss(what string) {
 func signedInToSeveral() bool {
 	profiles, _, err := config.ListProfiles()
 	return err == nil && len(profiles) > 1
+}
+
+// activeRoute refreshes the active server's routes and says which one
+// requests go to, naming it when it isn't the stored host.
+func activeRoute(p config.Profile) string {
+	refreshRoutes(p.Host, p.User, p.Token)
+	host, err := resolveWcpHost(&Flags{})
+	name := routeName(host)
+	switch {
+	case err != nil || name == "":
+		return ""
+	case host == p.Host:
+		return " (" + name + ")"
+	}
+	return fmt.Sprintf(" (via %s %s)", name, host)
 }

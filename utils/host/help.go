@@ -42,6 +42,10 @@ var subcommands = []subcommand{
 		func() *flag.FlagSet { fs, _ := setQuotaFlagSet(); return fs },
 	},
 	{
+		"--set-routes", "record the public and tailnet addresses devices use",
+		func() *flag.FlagSet { fs, _, _, _ := setRoutesFlagSet(); return fs },
+	},
+	{
 		"--setup", "generate bare metal or Docker install files",
 		func() *flag.FlagSet { fs, _, _, _, _, _, _ := setupFlagSet(); return fs },
 	},

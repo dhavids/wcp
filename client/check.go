@@ -35,12 +35,8 @@ func runCheck(args []string) int {
 		return 1
 	}
 
-	host, err := config.ReadStoredHost()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if host == "" {
+	stored, err := config.ReadStoredHost()
+	if err != nil || stored == "" {
 		printError("Not signed in to a server. Run wcp join <line> first.")
 		return 1
 	}
@@ -49,6 +45,8 @@ func runCheck(args []string) int {
 		printError(err.Error())
 		return 1
 	}
+	host, _ := resolveWcpHost(&Flags{})
+	defer refreshRoutes(host, user, token)
 	key, err := config.ReadStoredKey()
 	if err != nil {
 		printError(err.Error())

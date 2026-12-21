@@ -10,7 +10,6 @@ import (
 
 	"wcp/utils/backend"
 	"wcp/utils/code"
-	"wcp/utils/config"
 )
 
 // rmUsage is rm's usage line.
@@ -36,8 +35,8 @@ func runRm(args []string) int {
 		return 1
 	}
 
-	host, err := config.ReadStoredHost()
-	if err != nil || host == "" {
+	host, err := resolveWcpHost(&Flags{})
+	if err != nil {
 		printError("Not signed in to a server. Run wcp join <line> first.")
 		return 1
 	}

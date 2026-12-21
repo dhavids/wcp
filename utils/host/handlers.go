@@ -63,6 +63,7 @@ func (a *api) routes(mux *http.ServeMux) {
 	a.browserRoutes(mux)
 	a.inboxRoutes(mux)
 	a.requestRoutes(mux)
+	a.routesRoutes(mux)
 	a.webRoutes(mux)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
 	mux.HandleFunc("DELETE /{user}/{code}", a.handleDelete)
