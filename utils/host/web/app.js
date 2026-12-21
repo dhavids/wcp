@@ -182,11 +182,16 @@
 
     status.textContent = "Fetching " + user + "/" + code + "…";
     let bytes;
+    let once = false;
     try {
       const resp = await request("/" + encodeURIComponent(user) + "/" + code);
       if (resp.status === 404) throw new Error("No such share. It may have expired.");
+      if (resp.status === 410) {
+        throw new Error("This link worked for one download, and it has been used.");
+      }
       if (!resp.ok) throw new Error(await errorText(resp));
       bytes = new Uint8Array(await resp.arrayBuffer());
+      once = resp.headers.get("X-Wcp-Once") === "1";
     } catch (err) {
       status.textContent = "";
       fail("share-error", err.message);
@@ -197,6 +202,11 @@
     await pause();
     try {
       render($("share-result"), unseal(bytes, key), code);
+      if (once) {
+        $("share-status").textContent = "This link worked once and is now used up: " +
+          "save what you need before leaving the page.";
+        return;
+      }
     } catch (err) {
       fail("share-error",
         "This key does not open the share. Check you copied all of it.");
@@ -452,19 +462,10 @@
         textContent: "Delete" });
       remove.onclick = () => removeInboxItem(row.id);
       const actions = el("td", { className: "actions" }, [open, keep, remove]);
-      keep.onclick = () => {
-        const choices = [["Temporary", "temp"], ["Permanent", "permanent"]].map(
-          ([text, mode]) => {
-            const button = el("button", { type: "button", className: "small quiet",
-              textContent: text });
-            button.onclick = () => keepInboxItem(row, mode);
-            return button;
-          });
-        const cancel = el("button", { type: "button", className: "small quiet",
-          textContent: "Cancel" });
-        cancel.onclick = () => actions.replaceChildren(open, keep, remove);
-        actions.replaceChildren(...choices, cancel);
-      };
+      keep.onclick = () => offerChoices(actions, [
+        ["Temp", () => keepInboxItem(row, "temp")],
+        ["Perm", () => keepInboxItem(row, "permanent")],
+      ]);
       const file = el("td", { className: "file" }, [row.name, el("span",
         { className: "from", textContent: " from " + row.from })]);
       file.title = row.name + " from " + row.from;
@@ -580,17 +581,21 @@
         className: "small quiet danger", textContent: "Delete" });
       deleteButton.onclick = () => removeEntry(row.code);
       const buttons = [openButton, deleteButton];
+      const actions = el("td", { className: "actions" }, buttons);
       if (!/^(buffer|b\d)$/.test(row.code)) {
         const shareButton = el("button", { type: "button", className: "small quiet",
           textContent: "Share" });
-        shareButton.onclick = () => shareEntry(row.code);
-        buttons.push(shareButton);
+        shareButton.onclick = () => offerChoices(actions, [
+          ["24h", () => shareEntry(row.code, "web")],
+          ["Once", () => shareEntry(row.code, "once")],
+        ]);
+        actions.append(shareButton);
       }
       const tr = el("tr", {}, [
         el("td", { className: "code", textContent: row.code }),
         file,
         el("td", { className: "when", textContent: when }),
-        el("td", { className: "actions" }, buttons),
+        actions,
       ]);
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);
@@ -637,9 +642,27 @@
     apply();
   }
 
+  // offerChoices swaps a row's buttons for one per [text, action] pair
+  // and a Cancel; choosing one puts the row's buttons back first
+  function offerChoices(actions, choices) {
+    const normal = [...actions.children];
+    const button = (text, action) => {
+      const b = el("button", { type: "button", className: "small quiet",
+        textContent: text });
+      b.onclick = () => {
+        actions.replaceChildren(...normal);
+        if (action) action();
+      };
+      return b;
+    };
+    actions.replaceChildren(...choices.map(([text, action]) => button(text, action)),
+      button("Cancel"));
+  }
+
   // shareEntry uploads one of the user's entries again as a share under
-  // a new one-time key and shows its link
-  async function shareEntry(code) {
+  // a new one-time key and shows its link; mode "once" makes it work
+  // for one download
+  async function shareEntry(code, mode) {
     fail("list-error", "");
     const base = "/" + encodeURIComponent(pageUser);
     try {
@@ -660,7 +683,7 @@
       const key = randomKey(12);
       const form = new FormData();
       form.append("user", pageUser);
-      form.append("mode", "web");
+      form.append("mode", mode);
       form.append("filename", "");
       form.append("label", label);
       form.append("data", new Blob([WcpCrypto.encrypt(plain, key)]), "upload");
@@ -670,8 +693,9 @@
 
       const link = location.origin + base + "/" + share + "#" + key;
       try { await navigator.clipboard.writeText(link); } catch (err) { /* shown below */ }
-      prompt("Share link for " + code + " (copied; anyone with it can open it for 24h):",
-        link);
+      const reach = mode === "once" ? "once, within 24h" : "for 24h";
+      prompt("Share link for " + code + " (copied; anyone with it can open it " +
+        reach + "):", link);
     } catch (err) {
       fail("list-error", err.message);
     }

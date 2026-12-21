@@ -156,7 +156,7 @@ func (a *api) logUpload(r *http.Request, user, mode, code string, size int64) {
 		a.log.Tally("buffer.put", user, true, map[string]any{"bytes": size})
 		return
 	}
-	if mode == "web" {
+	if mode == "web" || mode == "once" {
 		mode, code = "share", "s…"
 	}
 	a.log.Event("upload", map[string]any{

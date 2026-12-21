@@ -21,7 +21,7 @@ import (
 type uploadConfig struct {
 	storedKey string
 	encrypt   bool
-	// wcpMode is "temp", "permanent", "web" or "buffer".
+	// wcpMode is "temp", "permanent", "web", "once" or "buffer".
 	wcpMode string
 	// name is the uploaded file's name, "" for text
 	name string
@@ -48,6 +48,9 @@ func resolveUploadConfig(f *Flags) (uploadConfig, error) {
 	if f.Share {
 		wcpMode = "web"
 		f.NoStoredKey = true
+	}
+	if f.Once {
+		wcpMode = "once"
 	}
 
 	storedKey := ""
@@ -311,7 +314,8 @@ func uploadToWcpHost(
 	}
 
 	out := emitWcpHostResult(f, host, user, assigned, emitKey)
-	if cfg.wcpMode == "web" && emitKey != "" && !f.Link {
+	share := cfg.wcpMode == "web" || cfg.wcpMode == "once"
+	if share && emitKey != "" && !f.Link {
 		printInfo("browser link: " + shareLink(host, user, assigned, emitKey))
 	}
 	return out, 0

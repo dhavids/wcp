@@ -119,7 +119,7 @@ straight away and names the first.
 |---|---|---|
 | `1a`, `1b`, … | temporary (1 day), the default | you |
 | `p0`, `p1`, … | permanent (`-p`) | you |
-| `s` + 5 characters | a share (`-w`), 24h, with its own throwaway key | anyone with the code and key |
+| `s` + 6 characters | a share (`-w`), 24h, with its own throwaway key; `--once` makes it one download | anyone with the code and key |
 | buffer, `b2`…`b5` | the clipboard (`wcpc` / `wcpp` / `wcpv`): the last push, then the 4 before it, kept for the temp days | you |
 
 A temporary code is the server's day, counted from 1 on its first
@@ -138,8 +138,8 @@ The server also serves a web page at its own address:
 - **Your page** (`http://<server>/alice`): run `wcp invite --web` on a
   signed-in device, open the link it prints, and choose a PIN. From then
   on the page lists your temporary and permanent files and your buffer,
-  opens them, and uploads text or files (up to 100 MB). Five wrong PINs
-  sign that browser out.
+  opens and shares them (for 24h, or once), and uploads text or files
+  (up to 100 MB). Five wrong PINs sign that browser out.
 
 ### Managing the server
 
@@ -207,6 +207,7 @@ wcp some words here            # upload text
 journalctl -n 50 | wcp         # upload a command's output
 wcp -p notes.md                # keep it permanently → alice/p0
 wcp -w photo.jpg               # share with anyone: a code with its own key, and a browser link
+wcp --once photo.jpg           # a share that works for one download, then is gone
 
 wcp 1a                         # fetch your own code (files go to Downloads, or ~/wcp)
 wcp alice/s4kq9z-<key>         # fetch a share someone sent you

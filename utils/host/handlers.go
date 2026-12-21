@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -198,6 +199,9 @@ func (a *api) addEntry(user, mode string, entry index.Entry) (string, error) {
 		return a.store.TempAdd(user, entry, window, time.Now())
 	case "web":
 		return a.store.WebAdd(user, entry, time.Now())
+	case "once":
+		entry.Once = true
+		return a.store.WebAdd(user, entry, time.Now())
 	default:
 		return "", fmt.Errorf("server: unknown mode %q", mode)
 	}
@@ -293,6 +297,14 @@ func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 		a.missed(r)
 		http.Error(w, "server: no such code", http.StatusNotFound)
 		return
+	}
+	if entry.Once && entry.BlobRef == "" {
+		http.Error(w, "server: this link was already opened", http.StatusGone)
+		return
+	}
+	if entry.Once {
+		w.Header().Set("X-Wcp-Once", "1")
+		defer os.Remove(entry.BlobRef)
 	}
 	a.writeBlob(w, entry)
 }
@@ -431,7 +443,7 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 	case "p":
 		return a.store.PermanentGet(user, code)
 	case "s":
-		return a.store.WebGet(user, code, time.Now())
+		return a.store.WebTake(user, code, time.Now())
 	case "b":
 		window, err := readRetention(a.dataDir)
 		if err != nil {

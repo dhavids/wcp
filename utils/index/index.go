@@ -20,6 +20,8 @@ type Entry struct {
 	BlobRef    string    `json:"blob_ref"`
 	UploadedAt time.Time `json:"uploaded_at"`
 	Size       int64     `json:"size"`
+	// Once marks a share that works for one download
+	Once bool `json:"once,omitempty"`
 }
 
 // CodeEntry pairs an Entry with the code it's stored under, for

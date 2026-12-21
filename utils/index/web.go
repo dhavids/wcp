@@ -88,6 +88,31 @@ func (s *Store) WebGet(
 	return entry, ok, nil
 }
 
+// WebTake looks up a share for download. A one-download share is used
+// up in the same step: its entry stays, without a blob, until it
+// expires, so a later fetch finds it opened. The caller frees the blob
+// of the entry it gets back once it has sent it.
+func (s *Store) WebTake(
+	user, code string, now time.Time,
+) (entry Entry, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.loadWeb(user)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	evictExpiredWeb(&data, now)
+	entry, ok = data.Entries[code]
+	if ok && entry.Once && entry.BlobRef != "" {
+		data.Entries[code] = Entry{UploadedAt: entry.UploadedAt, Once: true}
+	}
+	if err := s.saveJSON(user, webFile, &data); err != nil {
+		return Entry{}, false, err
+	}
+	return entry, ok, nil
+}
+
 // WebList returns every live web entry, oldest first — also runs the
 // lazy eviction first. Used by TotalUsage; there's no `wcp check`
 // surface for web uploads.

@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -414,5 +415,31 @@ func TestUploadLinkTakesOneUpload(t *testing.T) {
 	items, err := a.store.InboxList("alice", time.Now())
 	if err != nil || len(items) != 1 || items[0].From != "link "+link.Code {
 		t.Fatalf("inbox after upload: %+v, %v", items, err)
+	}
+}
+
+func TestOnceShareServesOneDownload(t *testing.T) {
+	a := newTestAPI(t)
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	rec := doRequest(t, mux, uploadRequest("alice", "once", "", "secret bytes"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload: status %d: %s", rec.Code, rec.Body)
+	}
+	share := strings.TrimSpace(rec.Body.String())
+	entry, _, _ := a.store.WebGet("alice", share, time.Now())
+
+	fetch := func() *httptest.ResponseRecorder {
+		return doAnonymous(t, mux, httptest.NewRequest(http.MethodGet, "/alice/"+share, nil))
+	}
+	if got := fetch(); got.Code != http.StatusOK || got.Body.String() != "secret bytes" {
+		t.Fatalf("first fetch: status %d: %q", got.Code, got.Body)
+	}
+	if got := fetch(); got.Code != http.StatusGone {
+		t.Fatalf("second fetch: status %d, want 410", got.Code)
+	}
+	if _, err := os.Stat(entry.BlobRef); !os.IsNotExist(err) {
+		t.Fatalf("expected the blob to be gone, stat err=%v", err)
 	}
 }

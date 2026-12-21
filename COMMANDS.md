@@ -55,6 +55,7 @@ Options:
   -p, --permanent        store permanently on the self-hosted backend
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
+      --once             a share that works for one download, then is gone
   -c, --clipboard        upload the clipboard contents (takes no arguments)
   -x, --to-clipboard <code>  put a code's text or image on the clipboard,
                          saving nothing

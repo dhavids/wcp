@@ -29,12 +29,14 @@ type Flags struct {
 	Full        bool
 	Update      bool
 	// Beta takes --update to the newest release, betas included
-	Beta         bool
-	Version      bool
-	Uninstall    bool
-	NoStoredKey  bool
-	Permanent    bool
-	Share        bool
+	Beta        bool
+	Version     bool
+	Uninstall   bool
+	NoStoredKey bool
+	Permanent   bool
+	Share       bool
+	// Once makes a share that works for one download
+	Once         bool
 	DownloadDir  string
 	HotkeyDaemon bool
 	// ToClipboard is set by wcpv: a received image also goes on the
@@ -96,6 +98,7 @@ Options:
   -p, --permanent        store permanently on the self-hosted backend
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
+      --once             a share that works for one download, then is gone
   -c, --clipboard        upload the clipboard contents (takes no arguments)
   -x, --to-clipboard <code>  put a code's text or image on the clipboard,
                          saving nothing
@@ -238,6 +241,8 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.Permanent = true
 		case "-w", "--share":
 			f.Share = true
+		case "--once":
+			f.Share, f.Once = true, true
 		case "-l", "--link":
 			f.Link = true
 		case "-f", "--force":

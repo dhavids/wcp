@@ -35,6 +35,10 @@ type WcpHostDay struct {
 // ErrNotFound means the server has no such code (or an empty buffer).
 var ErrNotFound = errors.New("backend: not found on the wcp-host server")
 
+// ErrUsedUp means a share that works for one download was already
+// downloaded.
+var ErrUsedUp = errors.New("This share worked for one download, and it has been used.")
+
 // Public functions
 
 // UploadWcpHost posts data to host's wcp-host backend under mode
@@ -283,6 +287,9 @@ func getWcpHostWithHeader(
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, nil, ErrNotFound
+	}
+	if resp.StatusCode == http.StatusGone {
+		return nil, nil, ErrUsedUp
 	}
 	if resp.StatusCode >= 400 {
 		reply := strings.TrimSpace(string(raw))
