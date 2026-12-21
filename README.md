@@ -181,8 +181,11 @@ that address or the machine can't be reached at all.
 ```
 wcp debug 10m       # for 10 minutes, log each step's time
 wcpc                # ...do what is slow, from the terminal or a hotkey
-wcp debug log       # the steps: clipboard reads, the tailnet check, DNS,
+wcp log             # the steps: clipboard reads, the tailnet check, DNS,
                     # connect, TLS, sending, the reply, the whole command
+wcp log send        # send the log to your account as a temp code, to open
+                    # on another device (-1: the older one; all: every
+                    # wcp log, zipped)
 wcp debug off       # stop early
 ```
 

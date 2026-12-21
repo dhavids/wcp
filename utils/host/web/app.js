@@ -441,9 +441,19 @@
     return plain;
   }
 
+  // inboxSeenKey stores the newest inbox item number this browser has
+  // shown, so rows that arrived since are marked new once
+  const inboxSeenKey = (user) => "wcp:inbox-seen:" + user;
+
   function fillInbox(rows) {
     const body = $("list-inbox");
     body.replaceChildren();
+    const seen = Number(localStorage.getItem(inboxSeenKey(pageUser))) || 0;
+    const newest = Math.max(0, ...rows.map((row) => Number(row.id) || 0));
+    const fresh = rows.filter((row) => Number(row.id) > seen).length;
+    $("inbox-new").textContent = fresh + " new";
+    $("inbox-new").hidden = !fresh;
+    if (newest > seen) localStorage.setItem(inboxSeenKey(pageUser), String(newest));
     if (!rows.length) {
       body.append(el("tr", {}, [el("td", { className: "empty", colSpan: 4,
         textContent: "Nothing here." })]));
@@ -468,6 +478,9 @@
       ]);
       const file = el("td", { className: "file" }, [row.name, el("span",
         { className: "from", textContent: " from " + row.from })]);
+      if (Number(row.id) > seen) {
+        file.prepend(el("span", { className: "new", textContent: "new " }));
+      }
       file.title = row.name + " from " + row.from;
       const tr = el("tr", {}, [
         el("td", { className: "code", textContent: row.id }),

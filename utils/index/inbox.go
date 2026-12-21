@@ -72,6 +72,25 @@ func (s *Store) InboxList(user string, now time.Time) ([]InboxItem, error) {
 	return out, nil
 }
 
+// InboxSummary returns how many live items user's inbox holds and the
+// newest one's number, 0 when it is empty. Numbers only grow, so a
+// device can tell a new item by a number above the last it saw.
+func (s *Store) InboxSummary(user string, now time.Time) (count, newest int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.loadInbox(user, now)
+	if err != nil {
+		return 0, 0, err
+	}
+	for id := range data.Items {
+		if n, err := strconv.Atoi(id); err == nil && n > newest {
+			newest = n
+		}
+	}
+	return len(data.Items), newest, nil
+}
+
 // InboxGet returns one inbox item by its number.
 func (s *Store) InboxGet(user, id string, now time.Time) (InboxItem, bool, error) {
 	s.mu.Lock()

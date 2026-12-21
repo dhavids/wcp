@@ -2,6 +2,7 @@ package backend
 
 import (
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptrace"
@@ -15,6 +16,20 @@ import (
 // Agent is sent as each request's User-Agent; the client sets it to
 // "wcp/<version>" so a server's debug log shows which build asked.
 var Agent = "wcp"
+
+// InboxNote is a server's inbox summary for the signed-in user: how
+// many items it holds and the newest one's number.
+type InboxNote struct {
+	Host   string
+	Count  int
+	Newest int
+}
+
+// lastInbox is the latest InboxNote any reply carried in this process.
+var lastInbox struct {
+	mu   sync.Mutex
+	note InboxNote
+}
 
 // pathWords are the path parts a debug line keeps; every other part
 // after the user name, such as a code, is written as "…".
@@ -50,7 +65,9 @@ func (t debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Header.Set("User-Agent", Agent)
 	}
 	if !rtlog.DebugOn() {
-		return t.base.RoundTrip(req)
+		resp, err := t.base.RoundTrip(req)
+		keepInbox(req, resp)
+		return resp, err
 	}
 
 	start := time.Now()
@@ -90,9 +107,18 @@ func (t debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		rtlog.Debug("http", append(fields, "ms", rtlog.Ms(start), "error", err.Error())...)
 		return nil, err
 	}
+	keepInbox(req, resp)
 	fields = append(fields, "status", resp.StatusCode)
 	resp.Body = &debugBody{ReadCloser: resp.Body, start: start, fields: fields}
 	return resp, nil
+}
+
+// LastInbox returns the latest inbox summary a reply carried, with an
+// empty Host when none did.
+func LastInbox() InboxNote {
+	lastInbox.mu.Lock()
+	defer lastInbox.mu.Unlock()
+	return lastInbox.note
 }
 
 // Read counts the reply's bytes and logs it at the end.
@@ -117,6 +143,22 @@ func (b *debugBody) log() {
 	b.once.Do(func() {
 		rtlog.Debug("http", append(b.fields, "ms", rtlog.Ms(b.start), "bytes", b.bytes)...)
 	})
+}
+
+// keepInbox records resp's inbox summary, when it carries one.
+func keepInbox(req *http.Request, resp *http.Response) {
+	if resp == nil {
+		return
+	}
+	var note InboxNote
+	value := resp.Header.Get("X-Wcp-Inbox")
+	if _, err := fmt.Sscanf(value, "%d %d", &note.Count, &note.Newest); err != nil {
+		return
+	}
+	note.Host = req.URL.Scheme + "://" + req.URL.Host
+	lastInbox.mu.Lock()
+	lastInbox.note = note
+	lastInbox.mu.Unlock()
 }
 
 // debugPath is req's path with codes and other values hidden.

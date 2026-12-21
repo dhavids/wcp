@@ -28,11 +28,13 @@ var commandWords = map[string]bool{
 	"check": true, "serve": true, "add": true, "admin": true, "join": true,
 	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
 	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
-	"post": true, "inbox": true, "request": true, "debug": true,
+	"post": true, "inbox": true, "request": true, "debug": true, "log": true,
 }
 
 func main() {
-	os.Exit(dispatch(os.Args))
+	rc := dispatch(os.Args)
+	tellNewInbox()
+	os.Exit(rc)
 }
 
 // Helpers
@@ -106,6 +108,10 @@ func runWcp(args []string) int {
 			return runHosts(args[1:])
 		case "debug":
 			return runDebug(args[1:])
+		case "log":
+			return rtlog.Track(entryPoint(), "log", args, func() int {
+				return runLog(args[1:])
+			})
 		case "share":
 			return rtlog.Track(entryPoint(), "share", args, func() int {
 				return runShare(args[1:])

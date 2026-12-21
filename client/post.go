@@ -126,7 +126,11 @@ func runInbox(args []string) int {
 
 	switch {
 	case len(args) == 0:
-		return listInbox(ctx, host, user, token, public, private)
+		rc := listInbox(ctx, host, user, token, public, private)
+		if rc == 0 {
+			markInboxListed()
+		}
+		return rc
 	case len(args) == 1 && args[0] != "rm" && args[0] != "keep":
 		return openInboxItem(ctx, host, user, token, args[0], public, private)
 	case len(args) == 2 && args[0] == "keep",

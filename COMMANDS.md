@@ -44,7 +44,9 @@ Usage:
                                  or both
   wcp debug <time>|off           log each command's steps with their times
                                  for a while (e.g. 10m, at most 24h)
-  wcp debug log [n] [-f]         print the debug log (-f keeps printing)
+  wcp log [n] [-f]               print the debug log (-f keeps printing)
+  wcp log send [-1 | all]        send the debug log (-1: the older one; all:
+                                 every wcp log, zipped) as a temp code
   wcpc [<file>]                  push the clipboard (text or an image), or a
                                  file, to your buffer
   wcpp | wcpv [<n> | <code>]     pull the buffer, an older push (2 to 5, or

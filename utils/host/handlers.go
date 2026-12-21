@@ -32,6 +32,9 @@ const maxLabelBytes = 4 << 10
 // strings.
 const maxInviteBytes = 64 << 10
 
+// inboxHeader carries a signed-in user's inbox summary on each reply.
+const inboxHeader = "X-Wcp-Inbox"
+
 // api wires the index.Store and the data directory the handlers need
 // to reach blob storage and server-wide config alongside it.
 type api struct {
@@ -84,6 +87,7 @@ func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 		return
 	}
+	a.noteInbox(w, owner)
 	// The form around the file (fields, a label) is under formSlack;
 	// the exact check on the file's own size follows below
 	if r.ContentLength > formSlack {
@@ -380,11 +384,23 @@ func writeCheckList(w http.ResponseWriter, list []index.CodeEntry) {
 // "Authorization: Bearer <token>", replying 401 when it doesn't.
 func (a *api) authorized(w http.ResponseWriter, r *http.Request, user string) bool {
 	if a.store.CheckToken(user, bearerToken(r)) {
+		a.noteInbox(w, user)
 		return true
 	}
 	a.missed(r)
 	http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 	return false
+}
+
+// noteInbox tells a signed-in device what user's inbox holds, as
+// "X-Wcp-Inbox: <items> <newest number>", so it can mention new items
+// without asking separately.
+func (a *api) noteInbox(w http.ResponseWriter, user string) {
+	count, newest, err := a.store.InboxSummary(user, time.Now())
+	if err != nil {
+		return
+	}
+	w.Header().Set(inboxHeader, fmt.Sprintf("%d %d", count, newest))
 }
 
 // bearerToken returns the request's access token, "" when it has none.

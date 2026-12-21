@@ -12,7 +12,8 @@ import (
 )
 
 // debugUsage is wcp debug's usage text.
-const debugUsage = "usage: wcp debug [<time, e.g. 10m> | off | log [n] [-f]]"
+const debugUsage = "usage: wcp debug [<time, e.g. 10m> | off | log [n] [-f]]; " +
+	"wcp log send sends the log"
 
 // runDebug handles `wcp debug`: it turns step-by-step timing logs on
 // for a while, off, shows the state, or prints the log.
@@ -58,7 +59,7 @@ func runDebugOn(given, path string) int {
 		return 1
 	}
 	printInfo(fmt.Sprintf("debug on until %s: every wcp command and the hotkey "+
-		"daemon log their steps to %s. wcp debug log shows them.",
+		"daemon log their steps to %s. wcp log shows them; wcp log send sends them.",
 		until.Format("15:04"), path))
 	return 0
 }
