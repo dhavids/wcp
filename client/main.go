@@ -25,7 +25,7 @@ var commandWords = map[string]bool{
 	"check": true, "serve": true, "add": true, "admin": true, "join": true,
 	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
 	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
-	"post": true, "inbox": true,
+	"post": true, "inbox": true, "request": true,
 }
 
 func main() {
@@ -88,6 +88,10 @@ func runWcp(args []string) int {
 		case "inbox":
 			return rtlog.Track(entryPoint(), "inbox", args, func() int {
 				return runInbox(args[1:])
+			})
+		case "request":
+			return rtlog.Track(entryPoint(), "request", args, func() int {
+				return runRequest(args[1:])
 			})
 		case "hosts":
 			return runHosts(args[1:])

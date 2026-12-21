@@ -746,6 +746,7 @@
       if (confirm("Sign this browser out?")) signedOut("");
     };
     $("upload-form").onsubmit = upload;
+    $("ask-form").onsubmit = makeUploadLink;
     $("viewer-close").onclick = closeViewer;
     $("lock").onclick = () => location.reload();
     $("forget").onclick = forget;
@@ -774,8 +775,148 @@
     showSignin();
   }
 
+  // Upload links: someone without a login sends one file to a user's
+  // inbox, sealed in this browser to the user's inbox key
+
+  // openUploadLink shows the page a link's holder sends a file from
+  async function openUploadLink(user, code) {
+    show("request");
+    for (const who of document.querySelectorAll(".who")) who.textContent = user;
+    document.title = "Send to " + user + " · wcp";
+    const path = "/" + encodeURIComponent(user) + "/requests/" + code;
+    let info;
+    try {
+      const resp = await fetch(path, { headers: { Accept: "application/json" } });
+      if (!resp.ok) throw new Error(await errorText(resp));
+      info = await resp.json();
+    } catch (err) {
+      const message = err.message;
+      fail("request-error", message.charAt(0).toUpperCase() + message.slice(1) + ".");
+      return;
+    }
+    if (info.note) {
+      $("request-note").textContent = info.note;
+      $("request-note").hidden = false;
+    }
+    $("request-limits").textContent = "Up to " + humanSize(info.max_bytes) +
+      ". This link works once.";
+    $("request-form").hidden = false;
+    $("request-form").onsubmit = (event) => sendToLink(event, path, info);
+  }
+
+  async function sendToLink(event, path, info) {
+    event.preventDefault();
+    fail("request-error", "");
+    const status = $("request-status");
+    const file = $("request-file").files[0];
+    const text = $("request-text").value;
+    if (!file && !text) {
+      fail("request-error", "Pick a file or type some text first.");
+      return;
+    }
+    const limit = Math.min(info.max_bytes, MAX_UPLOAD);
+    if (file && file.size > limit) {
+      fail("request-error", "That file is over " + humanSize(limit) + ".");
+      return;
+    }
+
+    let plain, label;
+    if (file) {
+      status.textContent = "Reading " + file.name + "…";
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const head = encoder.encode("wcp-name:" + file.name + "\n");
+      plain = new Uint8Array(head.length + bytes.length);
+      plain.set(head);
+      plain.set(bytes, head.length);
+      label = "name:" + bytes.length + ":" + file.name;
+    } else {
+      plain = encoder.encode(text);
+      label = "text:" + plain.length + ":" + preview(text);
+    }
+    status.textContent = "Preparing…";
+    await pause();
+    const recipient = fromBase64(info.public);
+    const form = new FormData();
+    form.append("label", toBase64(WcpBox.seal(encoder.encode(label), recipient)));
+    form.append("data", new Blob([WcpBox.seal(plain, recipient)]), "upload");
+
+    status.textContent = "Sending…";
+    $("request-form").querySelector("button").disabled = true;
+    try {
+      const resp = await fetch(path, { method: "POST", body: form });
+      if (!resp.ok) throw new Error(await errorText(resp));
+    } catch (err) {
+      status.textContent = "";
+      fail("request-error", err.message);
+      return;
+    }
+    $("request-form").hidden = true;
+    $("request-done").hidden = false;
+  }
+
+  // makeUploadLink makes a link on the signed-in user's page, setting
+  // up their inbox keys first if no device has yet
+  async function makeUploadLink(event) {
+    event.preventDefault();
+    fail("ask-error", "");
+    const base = "/" + encodeURIComponent(pageUser);
+    const settings = { note: $("ask-note").value.trim() };
+    try {
+      let resp = await postJSON(base + "/requests", settings);
+      if (resp.status === 409) {
+        await createInboxKeys(base);
+        resp = await postJSON(base + "/requests", settings);
+      }
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const link = await resp.json();
+      const url = location.origin + base + "/" + link.code;
+      const shown = el("code", { textContent: url });
+      const copy = el("button", { type: "button", className: "link",
+        textContent: "Copy" });
+      copy.onclick = () => navigator.clipboard.writeText(url).then(() => {
+        copy.textContent = "Copied";
+      });
+      $("ask-status").replaceChildren("Works once, until " +
+        shortDate(new Date(link.expires)) + ": ", shown, " ", copy);
+      $("ask-form").querySelector("input").value = "";
+    } catch (err) {
+      fail("ask-error", err.message);
+    }
+  }
+
+  // createInboxKeys makes the user's inbox key pair, its private half
+  // sealed with their key, as wcp inbox does on its first run
+  async function createInboxKeys(base) {
+    const pair = nacl.box.keyPair();
+    const sealed = WcpCrypto.encrypt(encoder.encode(toBase64(pair.secretKey)),
+      login.key);
+    const resp = await request(base + "/keys", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ public: toBase64(pair.publicKey), sealed_private: sealed }),
+    });
+    // 409: another device set them up first, which is just as good
+    if (!resp.ok && resp.status !== 409) throw new Error(await errorText(resp));
+  }
+
+  function toBase64(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(text);
+  }
+
+  function fromBase64(text) {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  }
+
   function init() {
     const parts = location.pathname.split("/").filter(Boolean);
+    if (parts.length === 2 && /^r[0-9a-z]{6}$/.test(parts[1])) {
+      openUploadLink(decodeURIComponent(parts[0]), parts[1]);
+      return;
+    }
     if (parts.length === 2) {
       openShare(decodeURIComponent(parts[0]), parts[1].toLowerCase(),
         decodeURIComponent(location.hash.slice(1)));

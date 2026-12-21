@@ -23,6 +23,10 @@ Usage:
   wcp queue [send|drop <n|all>]  uploads waiting for an unreachable server
   wcp post <user> <file|text>    send to another user's inbox, sealed for them
   wcp inbox [<n> | rm <n>...]    list, open or delete what others sent you
+  wcp request [--note <text>] [--expires 24h] [--max 100mb]
+                                 a link anyone can use once to send you a
+                                 file, without a login; it lands in your inbox
+  wcp request list | rm <code>   your upload links, or close one
   wcp hosts                      list the servers this device is signed in to
   wcp switch <n|name|url>        use another of them (hotkeys follow)
   wcp leave [n|name|url]         sign this device out of one

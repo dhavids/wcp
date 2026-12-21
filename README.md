@@ -227,6 +227,17 @@ wcp post bob report.pdf        # into bob's inbox (bob runs wcp inbox once first
 wcp inbox                      # what others sent you; wcp inbox 1 opens it
 ```
 
+To get a file from someone who doesn't use wcp:
+
+```
+wcp request --note "the invoice"   # prints a link; they open it, pick a file, send
+wcp request list                   # your links and whether they were used
+```
+
+The link works once, for 24 hours unless `--expires` says otherwise, and
+needs no login. What they send lands in `wcp inbox`. Your web page has a
+"Request a file" box that does the same.
+
 On more than one server:
 
 ```

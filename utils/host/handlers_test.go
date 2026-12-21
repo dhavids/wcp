@@ -6,7 +6,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	wcpcode "wcp/utils/code"
 	"wcp/utils/index"
@@ -366,5 +368,51 @@ func TestUploadRefusedForAnotherUser(t *testing.T) {
 	rec := doRequest(t, mux, uploadRequest("bobby", "temp", "", "into bobby's"))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("alice's token for bobby: status %d, want 401", rec.Code)
+	}
+}
+
+func TestUploadLinkTakesOneUpload(t *testing.T) {
+	a := newTestAPI(t)
+	mux := http.NewServeMux()
+	a.routes(mux)
+
+	add := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/alice/requests",
+			strings.NewReader(`{"note":"the invoice"}`))
+		return doRequest(t, mux, req)
+	}
+	if rec := add(); rec.Code != http.StatusConflict {
+		t.Fatalf("link without inbox keys: status %d, want 409", rec.Code)
+	}
+	keys := index.Keys{Public: "pub", SealedPrivate: "priv"}
+	if err := a.store.KeysSet("alice", keys); err != nil {
+		t.Fatalf("KeysSet: %v", err)
+	}
+	rec := add()
+	var link index.UploadRequest
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &link) != nil {
+		t.Fatalf("make link: status %d: %s", rec.Code, rec.Body)
+	}
+
+	info := doAnonymous(t, mux, httptest.NewRequest(http.MethodGet,
+		"/alice/requests/"+link.Code, nil))
+	if info.Code != http.StatusOK || !strings.Contains(info.Body.String(), "the invoice") {
+		t.Fatalf("link info: status %d: %s", info.Code, info.Body)
+	}
+
+	send := func() int {
+		req := uploadRequest("", "", "", "sealed bytes")
+		req.URL.Path = "/alice/requests/" + link.Code
+		return doAnonymous(t, mux, req).Code
+	}
+	if code := send(); code != http.StatusOK {
+		t.Fatalf("first upload: status %d", code)
+	}
+	if code := send(); code != http.StatusNotFound {
+		t.Fatalf("second upload: status %d, want 404", code)
+	}
+	items, err := a.store.InboxList("alice", time.Now())
+	if err != nil || len(items) != 1 || items[0].From != "link "+link.Code {
+		t.Fatalf("inbox after upload: %+v, %v", items, err)
 	}
 }
