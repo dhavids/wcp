@@ -74,14 +74,14 @@ func UploadWcpHost(
 	reply := strings.TrimSpace(string(raw))
 	if resp.StatusCode == http.StatusRequestEntityTooLarge {
 		return "", fmt.Errorf(
-			"backend: upload too large for %s — a proxy in front of it may cap "+
+			"backend: upload too large for %s - a proxy in front of it may cap "+
 				"requests (Cloudflare: 100 MiB, about 75 MB once encrypted)", host,
 		)
 	}
 	// A proxy or tunnel in front answers for a server that is down
 	if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == 503 ||
 		resp.StatusCode == 504 || resp.StatusCode >= 520 && resp.StatusCode <= 530 {
-		return "", fmt.Errorf("backend: %w — the proxy in front of %s answered %d",
+		return "", fmt.Errorf("backend: %w - the proxy in front of %s answered %d",
 			ErrUnreachable, host, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {

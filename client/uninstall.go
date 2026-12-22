@@ -16,7 +16,7 @@ import (
 func doUninstall() int {
 	installed, err := exec.LookPath("wcp")
 	if err != nil {
-		printError("wcp is not on PATH — nothing to uninstall")
+		printError("wcp is not on PATH - nothing to uninstall")
 		return 1
 	}
 	installedReal, err := filepath.EvalSymlinks(installed)

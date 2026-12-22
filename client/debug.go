@@ -58,9 +58,8 @@ func runDebugOn(given, path string) int {
 		printError(err.Error())
 		return 1
 	}
-	printInfo(fmt.Sprintf("debug on until %s: every wcp command and the hotkey "+
-		"daemon log their steps to %s. wcp get log shows them; wcp send log sends them.",
-		until.Format("15:04"), path))
+	printInfo(fmt.Sprintf("debug on until %s, logging to %s - wcp get log shows "+
+		"it, wcp send log sends it", until.Format("15:04"), path))
 	return 0
 }
 

@@ -356,17 +356,16 @@ func doUpload(f *Flags) int {
 			return 1
 		}
 		if reason := notTextReason(joined); reason != "" && !f.Force {
-			printError(reason + ", so it was not uploaded — to upload it as text: wcp -f " +
+			printError(reason + ", so it was not uploaded - to upload it as text: wcp -f " +
 				joined)
 			return 1
 		}
 		if looksLikeFileName(joined) {
-			printWarn(fmt.Sprintf("no file named %q here — uploading it as text", joined))
+			printWarn(fmt.Sprintf("no file named %q here - uploading it as text", joined))
 		}
 		if name := cutLinkParam(joined); name != "" {
-			printWarn("the link ends in " + name + "= with nothing after it — if it " +
-				"went on after an &, the shell cut it there and ran the rest " +
-				"on its own; put the whole link in quotes")
+			printWarn("the link ends in " + name + "= - the shell may have cut " +
+				"it at an &; put the whole link in quotes")
 		}
 		emitted, exitCode := uploadText(f, joined, "")
 		if exitCode == 0 {
@@ -423,7 +422,7 @@ func looksLikeFileName(text string) bool {
 
 func uploadFromStdin(f *Flags) int {
 	if isTerminal(os.Stdin) {
-		printInfo("reading stdin — paste or type, then Ctrl-D to send (Ctrl-C cancels)")
+		printInfo("reading stdin - paste or type, then Ctrl-D to send (Ctrl-C cancels)")
 	}
 	data, err := readAllStdin()
 	if err != nil {
@@ -431,7 +430,7 @@ func uploadFromStdin(f *Flags) int {
 		return 1
 	}
 	if len(data) == 0 {
-		printError("nothing on stdin — nothing to upload")
+		printError("nothing on stdin - nothing to upload")
 		return 1
 	}
 	return uploadStdin(f, bytes.NewReader(data))
@@ -460,7 +459,7 @@ func runWcpc(args []string) int {
 		// An unquoted name with spaces arrives as several words
 		path := strings.Join(f.Args, " ")
 		if !isUploadableFile(path) {
-			printError(fmt.Sprintf("wcpc: no file named %q — wcpc alone pushes the "+
+			printError(fmt.Sprintf("wcpc: no file named %q - wcpc alone pushes the "+
 				"clipboard, wcpc <file> pushes that file", path))
 			return 1
 		}

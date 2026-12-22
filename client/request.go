@@ -62,8 +62,8 @@ func runRequest(args []string) int {
 		return 1
 	}
 	fmt.Printf("%s/%s/%s\n", strings.TrimSuffix(host, "/"), user, link.Code)
-	printInfo(fmt.Sprintf("Anyone with this link can send you files once, up to %s, "+
-		"until %s. It lands in your inbox (wcp list inbox).", humanSize(int(link.MaxBytes)),
+	printInfo(fmt.Sprintf("A one-time link anyone can use to send files to your inbox "+
+		"(up to %s, until %s); see them with wcp list inbox", humanSize(int(link.MaxBytes)),
 		link.Expires.Local().Format("2006-01-02 15:04")))
 	return 0
 }

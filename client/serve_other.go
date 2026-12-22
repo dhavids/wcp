@@ -5,7 +5,7 @@ package main
 import "errors"
 
 var errNoServeAutostart = errors.New(
-	"autostart is not supported on this system — run wcp setup server in a terminal",
+	"autostart is not supported on this system - run wcp setup server in a terminal",
 )
 
 func installServeAutostart(_ string, _ []string, _ string) error {

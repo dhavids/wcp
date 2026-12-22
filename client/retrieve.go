@@ -36,7 +36,7 @@ func stdoutSink(data []byte) {
 func clipboardSink(data []byte) {
 	if err := clipboard.Copy(string(data)); err != nil {
 		printWarn("could not reach the clipboard (" + clipboard.Hint() +
-			") — printing instead")
+			") - printing instead")
 		emitText(data)
 		return
 	}
@@ -174,7 +174,7 @@ func decryptAndEmit(
 ) int {
 	plaintext, err := cipher.Decrypt(string(body), key)
 	if err != nil {
-		printError("could not decrypt — the key may be wrong or the upload corrupted")
+		printError("could not decrypt - the key may be wrong or the upload corrupted")
 		return 1
 	}
 	return emitPlaintext(f, plaintext, overrideOut, sink)
@@ -281,7 +281,7 @@ func emitPlain(
 // nothing: text as text, an image as an image. name is "" for text.
 func copyRetrieved(data []byte, name string) int {
 	if len(data) > maxCodeToClipboard {
-		printError(fmt.Sprintf("-x: the content is over %s — fetch it with wcp <code>",
+		printError(fmt.Sprintf("-x: the content is over %s - fetch it with wcp <code>",
 			humanSize(maxCodeToClipboard)))
 		return 1
 	}
@@ -293,7 +293,7 @@ func copyRetrieved(data []byte, name string) int {
 		err = clipboard.CopyImage(data)
 	default:
 		printError("-x puts only text or PNG images on the clipboard; " + name +
-			" is a file — fetch it with wcp <code>")
+			" is a file - fetch it with wcp <code>")
 		return 1
 	}
 	if err != nil {

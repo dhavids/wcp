@@ -31,7 +31,7 @@ var procFreeConsole = syscall.NewLazyDLL("kernel32.dll").NewProc("FreeConsole")
 func installServeAutostart(execPath string, args []string, dataDir string) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("this needs an administrator shell, since the server " +
-			"starts with Windows — open one and run it again")
+			"starts with Windows - open one and run it again")
 	}
 	quoted := make([]string, len(args))
 	for i, a := range args {
@@ -154,7 +154,7 @@ func restartServeAutostart() (restarted bool, err error) {
 	}
 	start := "Start-ScheduledTask -TaskName " + psQuote(serveTaskName)
 	if powershell(start) != nil {
-		return true, errors.New("this account may not restart the startup task — " +
+		return true, errors.New("this account may not restart the startup task - " +
 			"the old server runs until Windows restarts, or run wcp update in an " +
 			"admin shell")
 	}

@@ -43,7 +43,7 @@ Usage: sudo bash teardown.sh [options]
 
 Optional:
   --purge-data         Also delete the data directory (every user's
-                       blobs/indexes — irreversible)
+                       blobs/indexes - irreversible)
   --user NAME          Admin sudo user setup-ssh.sh created, for --remove-user
   --remove-user        Also delete --user and its home directory
                        (irreversible)

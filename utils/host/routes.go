@@ -86,6 +86,12 @@ func runSetRoutes(args []string) int {
 	return 0
 }
 
+// ReadRoutes returns the public and tailnet addresses saved in dataDir,
+// empty when none are set.
+func ReadRoutes(dataDir string) (Routes, error) {
+	return readRoutes(dataDir)
+}
+
 // Helpers
 
 func routesPath(dataDir string) string {

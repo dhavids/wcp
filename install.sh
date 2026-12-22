@@ -128,12 +128,12 @@ step_check_path() {
     profile="$(shell_profile)"
     line="export PATH=\"$install_dir:\$PATH\"  # added by the wcp installer"
     if [[ -f "$profile" ]] && grep -qF "$line" "$profile"; then
-        print_info "$install_dir is in $profile already — open a new terminal"
+        print_info "$install_dir is in $profile already - open a new terminal"
         return
     fi
     # curl | bash feeds the script on stdin, so ask on the terminal itself
     if ! { exec 3<>/dev/tty; } 2>/dev/null; then
-        print_info "$install_dir is not on PATH — add this to your shell profile:"
+        print_info "$install_dir is not on PATH - add this to your shell profile:"
         echo "  export PATH=\"$install_dir:\$PATH\""
         return
     fi
@@ -144,11 +144,11 @@ step_check_path() {
     case "$(printf %s "$answer" | tr '[:upper:]' '[:lower:]')" in
         ""|y|yes)
             printf "\n%s\n" "$line" >> "$profile"
-            print_info "added to $profile — open a new terminal, or run:"
+            print_info "added to $profile - open a new terminal, or run:"
             echo "  source $profile"
             ;;
         *)
-            print_info "left PATH alone — to add it yourself, put this in $profile:"
+            print_info "left PATH alone - to add it yourself, put this in $profile:"
             echo "  export PATH=\"$install_dir:\$PATH\""
             ;;
     esac

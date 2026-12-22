@@ -207,8 +207,8 @@ func inboxKeys(
 		return nil, nil, err
 	}
 	if stored == "" {
-		return nil, nil, errors.New("the inbox needs this device's stored key " +
-			"(wcp get key on another of your devices, wcp set key <key> here)")
+		return nil, nil, errors.New("the inbox needs your key - wcp get key on " +
+			"another device, then wcp set key <key> here")
 	}
 
 	keys, err := backend.GetPostKeys(ctx, host, user, token, user)
@@ -227,7 +227,7 @@ func inboxKeys(
 	opened, err := cipher.Decrypt(keys.SealedPrivate, stored)
 	if err != nil {
 		return nil, nil, errors.New("this device's stored key does not open the " +
-			"inbox key — it differs from your other devices' key")
+			"inbox key - it differs from your other devices' key")
 	}
 	private, err = decodeKey(string(opened))
 	if err != nil {

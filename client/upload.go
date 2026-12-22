@@ -203,7 +203,7 @@ func pushToBuffer(f *Flags, data io.Reader, name, fileName string) int {
 	// A buffer push prints no code, so a throwaway key would be lost
 	if cfg.storedKey == "" {
 		printError("wcpc needs a stored key, shared by every machine that reads " +
-			"the buffer — run wcp set key")
+			"the buffer - run wcp set key")
 		return 1
 	}
 
@@ -286,8 +286,8 @@ func uploadToWcpHost(
 		return "", 1
 	}
 	if tailnet, public := onPublicRoute(host); public && len(body) > publicUploadLimit {
-		printError("Uploads over about 75 MB need the tailnet, and " + tailnet +
-			" can't be reached from here. Connect to the tailnet and try again.")
+		printError("uploads over about 75 MB need the tailnet, and " + tailnet +
+			" isn't reachable - connect to it and try again")
 		return "", 1
 	}
 
@@ -301,9 +301,8 @@ func uploadToWcpHost(
 		return queueFailedUpload(f, cfg, stored, user, body, uploadFilename, label, emitKey)
 	}
 	if err != nil && cfg.wcpMode == "buffer" && ctx.Err() == context.DeadlineExceeded {
-		printError(fmt.Sprintf("the buffer push gave up after %s — too large for "+
-			"the buffer; upload it as a file or with wcp instead",
-			backend.BufferMaxTime))
+		printError(fmt.Sprintf("too large for the buffer (gave up after %s) - "+
+			"upload it with wcp instead", backend.BufferMaxTime))
 		return "", 1
 	}
 	if err != nil {

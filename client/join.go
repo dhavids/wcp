@@ -71,12 +71,10 @@ func runAdd(args []string) int {
 		return 1
 	}
 
-	hostURL := target.host
+	routes := target.routes()
+	hostURL := target.joinHost(routes, func() string { return tailnetHostURL(port) })
 	if hostURL == "" {
-		hostURL = tailnetHostURL(port)
-	}
-	if hostURL == "" {
-		printError("Tailscale is not up — the join line needs this machine's " +
+		printError("Tailscale is not up - the join line needs this machine's " +
 			"tailnet address, or pass the address devices use with --host")
 		return 1
 	}
@@ -107,10 +105,11 @@ func runAdd(args []string) int {
 		}
 		printInfo("this machine is signed in as " + user)
 	}
-	if target.host == "" && !serverListening(host.TailnetIP(), port) {
-		printWarn("no server is answering yet — start it with wcp setup server -d")
+	if hostURL == tailnetHostURL(port) && !serverListening(host.TailnetIP(), port) {
+		printWarn("no server is answering yet - start it with wcp setup server -d")
 	}
 	printJoinLine(line, life)
+	printTailnetJoinLine(line, hostURL, routes.Tailnet)
 	return 0
 }
 
@@ -140,7 +139,7 @@ func runJoin(args []string) int {
 	}
 	plain, err := cipher.Decrypt(string(sealed), key)
 	if err != nil {
-		printError("could not open the join bundle — the line may be incomplete")
+		printError("could not open the join bundle - the line may be incomplete")
 		return 1
 	}
 	var bundle joinBundle
@@ -151,8 +150,8 @@ func runJoin(args []string) int {
 
 	if bundle.Key == "" {
 		if bundle.Key, _ = config.ReadStoredKey(); bundle.Key == "" {
-			printWarn("this line carries no key — copy it from another of your " +
-				"devices: wcp get key there, wcp set key <key> here")
+			printWarn("this line has no key - run wcp get key on another " +
+				"device, then wcp set key <key> here")
 		}
 	}
 	if err := storeLogin(bundle); err != nil {
@@ -195,7 +194,7 @@ func runInvite(args []string) int {
 		return 1
 	}
 	if key == "" {
-		printError("this device has no stored key to pass on — run wcp set key first")
+		printError("this device has no stored key to pass on - run wcp set key first")
 		return 1
 	}
 
@@ -231,7 +230,7 @@ func runInvite(args []string) int {
 		return 0
 	}
 	printJoinLine(line, life)
-	printTailnetJoinLine(line, hostURL)
+	printTailnetJoinLine(line, hostURL, config.ReadStoredRoutes().Tailnet)
 	return 0
 }
 
@@ -301,7 +300,7 @@ func parseJoinLine(line string) (hostURL, user, code, key string, err error) {
 	line = strings.TrimSpace(line)
 	parts := strings.Split(line, "/")
 	n := len(parts)
-	bad := errors.New("not a join line — expected <host>/<user>/<code>-<key>")
+	bad := errors.New("not a join line - expected <host>/<user>/<code>-<key>")
 	if n < 3 {
 		return "", "", "", "", bad
 	}
@@ -364,8 +363,7 @@ func printJoinLine(line string, life time.Duration) {
 // printTailnetJoinLine prints line again by the server's tailnet route,
 // for a device on a network that blocks the public name; the code is
 // the same, so either line works once.
-func printTailnetJoinLine(line, hostURL string) {
-	tailnet := config.ReadStoredRoutes().Tailnet
+func printTailnetJoinLine(line, hostURL, tailnet string) {
 	if tailnet == "" || tailnet == hostURL {
 		return
 	}

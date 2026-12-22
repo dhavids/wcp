@@ -5,7 +5,7 @@ For setup and everyday use, see the [README](README.md).
 
 <!-- BEGIN GENERATED: wcp -h (build.go) -->
 ```
-wcp — web-based sharing of files, text, and stdin via a short code;
+wcp - web-based sharing of files, text, and stdin via a short code;
 also works as a clipboard across machines (wcpc/wcpp/wcpv).
 
 Usage:

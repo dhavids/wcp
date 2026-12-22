@@ -151,7 +151,7 @@ func updateWindowed(base, workdir, checksumsPath, installDir string) {
 		os.Remove(dst + ".old")
 		os.Rename(dst, dst+".old")
 		printWarn("skipped " + windowlessName + " (" + err.Error() +
-			") — the hotkey daemon runs from wcp.exe")
+			") - the hotkey daemon runs from wcp.exe")
 	}
 }
 

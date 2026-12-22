@@ -52,7 +52,7 @@ type Flags struct {
 	Args            []string
 }
 
-const usageText = `wcp — web-based sharing of files, text, and stdin via a short code;
+const usageText = `wcp - web-based sharing of files, text, and stdin via a short code;
 also works as a clipboard across machines (wcpc/wcpp/wcpv).
 
 Usage:

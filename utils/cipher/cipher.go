@@ -82,7 +82,7 @@ func Decrypt(encoded string, password string) ([]byte, error) {
 	plaintext, err := pkcs7Unpad(padded, aes.BlockSize)
 	if err != nil {
 		return nil, fmt.Errorf(
-			"cipher: could not decrypt — wrong key or corrupted data: %w", err,
+			"cipher: could not decrypt - wrong key or corrupted data: %w", err,
 		)
 	}
 	return plaintext, nil

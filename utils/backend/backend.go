@@ -88,12 +88,12 @@ func client(maxTime time.Duration) *http.Client {
 		case err == nil:
 			return conn, nil
 		case connRefused(err):
-			return nil, fmt.Errorf("%w at %s — on that machine, start it with "+
+			return nil, fmt.Errorf("%w at %s - on that machine, start it with "+
 				"wcp setup server -d", ErrNoServer, addr)
 		case ctx.Err() != nil:
 			return nil, err
 		default:
-			return nil, fmt.Errorf("%w at %s — that machine may be off, or this "+
+			return nil, fmt.Errorf("%w at %s - that machine may be off, or this "+
 				"device is not on its tailnet", ErrUnreachable, addr)
 		}
 	}

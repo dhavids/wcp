@@ -131,15 +131,15 @@ func runAdminReset(target adminTarget, user string) int {
 		printError(err.Error())
 		return 1
 	}
-	hostURL := target.host
+	routes := target.routes()
+	hostURL := target.joinHost(routes, func() string {
+		if signedIn := publicWcpHost(&Flags{}); signedIn != "" {
+			return signedIn
+		}
+		return tailnetHostURL(defaultServePort)
+	})
 	if hostURL == "" {
-		hostURL = publicWcpHost(&Flags{})
-	}
-	if hostURL == "" {
-		hostURL = tailnetHostURL(defaultServePort)
-	}
-	if hostURL == "" {
-		printError("no server address — sign this machine in, or start Tailscale")
+		printError("no server address - sign this machine in, or start Tailscale")
 		return 1
 	}
 
@@ -166,12 +166,13 @@ func runAdminReset(target adminTarget, user string) int {
 		printError(err.Error())
 		return 1
 	}
-	printInfo(fmt.Sprintf("new token for %s — every device and browser of theirs "+
+	printInfo(fmt.Sprintf("new token for %s - every device and browser of theirs "+
 		"is signed out", user))
 	if bundle.Key == "" {
 		printInfo("the line has no key: devices that join keep the key they have")
 	}
 	printJoinLine(line, life)
+	printTailnetJoinLine(line, hostURL, routes.Tailnet)
 	printInfo("after one device joins, wcp invite there prints lines for the others")
 	return 0
 }
@@ -260,7 +261,7 @@ func findAdminTarget() (adminTarget, error) {
 // check reports a system install that needs sudo to change.
 func (t adminTarget) check() error {
 	if t.system && runtime.GOOS != "windows" && os.Geteuid() != 0 {
-		return fmt.Errorf("the server's data in %s belongs to its service — "+
+		return fmt.Errorf("the server's data in %s belongs to its service - "+
 			"run this with sudo \"$(command -v wcp)\" …", t.dataDir)
 	}
 	return nil
@@ -288,7 +289,7 @@ func (t adminTarget) run(cmd string, args ...string) int {
 		// An older server lists its flags for a command it doesn't know
 		if strings.Contains(msg, "flag provided but not defined") {
 			printError(fmt.Sprintf("the server in %s is older than this wcp and "+
-				"has no %s — update its image first", t.label(), cmd))
+				"has no %s - update its image first", t.label(), cmd))
 			return 1
 		}
 		os.Stderr.WriteString(msg)
@@ -321,7 +322,7 @@ func (t adminTarget) issueToken(user string, create bool) (string, error) {
 	var token string
 	switch {
 	case create && store.HasUser(user):
-		return "", fmt.Errorf("%s already exists — wcp admin reset %s signs "+
+		return "", fmt.Errorf("%s already exists - wcp admin reset %s signs "+
 			"them in again, wcp invite adds a device", user, user)
 	case !create && !store.HasUser(user):
 		return "", fmt.Errorf("no user %s in %s", user, t.label())
@@ -392,6 +393,47 @@ func (t adminTarget) storeInvite(
 		return "", 0, fmt.Errorf("storing the join line: %w", err)
 	}
 	return code, expires.Sub(now), nil
+}
+
+// routes returns the addresses the server saved for devices to use,
+// empty when none are set or they can't be read.
+func (t adminTarget) routes() host.Routes {
+	if t.container == "" {
+		routes, _ := host.ReadRoutes(t.dataDir)
+		return routes
+	}
+	var routes host.Routes
+	out, err := exec.Command("docker", "exec", t.container, "/wcp-server",
+		"--set-routes", "-data-dir", "/data").Output()
+	if err != nil {
+		return routes
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		name, value, _ := strings.Cut(line, ":")
+		if value = strings.TrimSpace(value); value == "(none)" {
+			continue
+		}
+		switch name {
+		case "public":
+			routes.Public = value
+		case "tailnet":
+			routes.Tailnet = value
+		}
+	}
+	return routes
+}
+
+// joinHost picks the address a join line names: --host, else the
+// public then the tailnet address the server saved, else fallback's.
+// A server behind Tailscale Serve or a tunnel listens on 127.0.0.1, so
+// its tailnet IP and port would not answer.
+func (t adminTarget) joinHost(routes host.Routes, fallback func() string) string {
+	for _, address := range []string{t.host, routes.Public, routes.Tailnet} {
+		if address != "" {
+			return address
+		}
+	}
+	return fallback()
 }
 
 // handBack gives a system install's files back to its service after

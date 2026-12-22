@@ -47,7 +47,7 @@ WantedBy=default.target
 	if err := systemctlUser("daemon-reload"); err != nil {
 		// su and some SSH setups leave no systemd user session to talk to
 		if strings.Contains(err.Error(), "bus") {
-			return fmt.Errorf("there is no systemd user session for %s — log in "+
+			return fmt.Errorf("there is no systemd user session for %s - log in "+
 				"directly (SSH or the desktop, not su), or have an admin run "+
 				"sudo loginctl enable-linger %s, then try again",
 				os.Getenv("USER"), os.Getenv("USER"))

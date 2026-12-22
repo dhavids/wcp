@@ -273,14 +273,12 @@
     show("share");
     const status = $("share-status");
     if (!/^s[0-9a-z]{5,6}$/.test(code)) {
-      fail("share-error", "Only share codes (starting with s) open here. Codes " +
-        "starting with t or p open on your own page, /" + user + ", once this " +
-        "browser is signed in.");
+      fail("share-error", "Only s codes open here. Open t and p codes on your " +
+        "own page, /" + user + ".");
       return;
     }
     if (!key) {
-      fail("share-error", "This link is missing its key: the part after # in a link, " +
-        "or after - in a code.");
+      fail("share-error", "This link has no key (the part after # or -).");
       return;
     }
 
@@ -346,8 +344,8 @@
     try {
       const resp = await request("/" + encodeURIComponent(pageUser) + "/join/" + code);
       if (resp.status === 404) {
-        throw new Error("This link was already used, replaced by a newer one, or " +
-          "has expired. Run wcp invite --web again.");
+        throw new Error("This link is used up or expired. Run wcp invite --web " +
+          "for a new one.");
       }
       if (!resp.ok) throw new Error(await errorText(resp));
       const text = await resp.text();
@@ -367,7 +365,7 @@
     }
 
     askPin("Choose a PIN for this browser",
-      "You will type it each time you open this page. Five wrong PINs sign " +
+      "You'll enter it each time you open this page. Five wrong tries sign " +
       "this browser out.", "Save", async (pin) => {
         login = { token: bundle.token, key: bundle.key };
         try {
@@ -397,8 +395,8 @@
   // changePin signs this browser in again under a new PIN, then signs
   // out the old sign-in so the old PIN stops working
   function changePin() {
-    askPin("Choose a new PIN", "The old PIN stops working. Reload the page to " +
-      "keep it instead.", "Save", async (pin) => {
+    askPin("Choose a new PIN", "This replaces your old PIN. Reload the page to " +
+      "keep the old one.", "Save", async (pin) => {
         const old = login.browser;
         await saveLogin(pin);
         try {
@@ -841,8 +839,8 @@
       const link = location.origin + base + "/" + share + "#" + key;
       try { await navigator.clipboard.writeText(link); } catch (err) { /* shown below */ }
       const reach = mode === "once" ? "once, within 24h" : "for 24h";
-      prompt("Share link for " + code + " (copied; anyone with it can open it " +
-        reach + "):", link);
+      prompt("Share link for " + code + ", copied. Anyone can open it " +
+        reach + ":", link);
     } catch (err) {
       fail("list-error", err.message);
     }
@@ -944,8 +942,8 @@
     try {
       return unseal(bytes, login.key);
     } catch (err) {
-      throw new Error("Your key does not open this entry. It may have been " +
-        "uploaded with a different key.");
+      throw new Error("Your key doesn't open this. It was likely uploaded with " +
+        "another key.");
     }
   }
 
@@ -1063,7 +1061,7 @@
       return;
     }
     if (each && mode === "buffer") {
-      fail("upload-error", "The buffer holds one upload: pick One code (zip).");
+      fail("upload-error", "The buffer holds one upload: pick Zip.");
       return;
     }
     if (files.length && pickedSize(files, each) > MAX_UPLOAD) {

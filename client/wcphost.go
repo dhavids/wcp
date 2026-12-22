@@ -13,7 +13,7 @@ import (
 
 // errNoHost is the error for a device with no server to talk to.
 var errNoHost = errors.New(
-	"no wcp-host endpoint configured — pass --host or run wcp set host <url>",
+	"no wcp-host endpoint configured - pass --host or run wcp set host <url>",
 )
 
 // requireStoredUser returns the locally stored username, erroring if
@@ -25,7 +25,7 @@ func requireStoredUser() (string, error) {
 		return "", err
 	}
 	if user == "" {
-		return "", fmt.Errorf("no username configured — run wcp set user <name> first")
+		return "", fmt.Errorf("no username configured - run wcp set user <name> first")
 	}
 	return user, nil
 }
@@ -43,7 +43,7 @@ func requireStoredLogin() (user, token string, err error) {
 	}
 	if token == "" {
 		return "", "", fmt.Errorf(
-			"not signed in — run wcp join <line> with a join line from " +
+			"not signed in - run wcp join <line> with a join line from " +
 				"wcp add user or wcp invite",
 		)
 	}
@@ -128,7 +128,7 @@ func checkLogin(user, token string) int {
 		return 1
 	}
 	if host == "" || user == "" || token == "" {
-		printWarn("host, user or token not set yet — storing without checking")
+		printWarn("host, user or token not set yet - storing without checking")
 		return 0
 	}
 	if routed, err := resolveWcpHost(&Flags{}); err == nil {
@@ -144,7 +144,7 @@ func checkLogin(user, token string) int {
 	}
 	if !ok {
 		printError(fmt.Sprintf(
-			"%s rejected user %q with this token — check both, or reissue it "+
+			"%s rejected user %q with this token - check both, or reissue it "+
 				"there (wcp admin reset %s)", host, user, user,
 		))
 		return 1

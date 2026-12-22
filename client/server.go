@@ -66,8 +66,8 @@ func runServer(action string, args []string) int {
 		if action == "stop" {
 			return stopTerminalServer()
 		}
-		printInfo("no wcp server is installed on this machine — wcp setup " +
-			"server -d sets one up, or wcp setup server runs one in this terminal")
+		printInfo("no wcp server here - wcp setup server -d installs one; " +
+			"wcp setup server runs one in this terminal")
 		if action == "get" || action == "rm" {
 			return 0
 		}
@@ -94,12 +94,12 @@ func runServer(action string, args []string) int {
 	}
 	switch action {
 	case "stop":
-		printInfo("stopped " + s.label() + " — it starts again when the machine " +
+		printInfo("stopped " + s.label() + " - it starts again when the machine " +
 			"does, or with wcp start server")
 	default:
 		url := s.probeURL()
 		if answers(url, 15*time.Second) {
-			printInfo(fmt.Sprintf("%sed %s — it answers at %s", action, s.label(), url))
+			printInfo(fmt.Sprintf("%sed %s - it answers at %s", action, s.label(), url))
 		} else {
 			printWarn(fmt.Sprintf("%sed %s, but it does not answer at %s yet",
 				action, s.label(), url))
@@ -271,10 +271,10 @@ func (s serverInstall) needsAdmin() bool {
 // printNeedAdmin says how to run wcp's cmd with the rights it needs.
 func printNeedAdmin(cmd string) {
 	if runtime.GOOS == "windows" {
-		printError("this needs an administrator shell — open one and run: wcp " + cmd)
+		printError("this needs an administrator shell - open one and run: wcp " + cmd)
 		return
 	}
-	printError(`this needs root — run: sudo "$(command -v wcp)" ` + cmd)
+	printError(`this needs root - run: sudo "$(command -v wcp)" ` + cmd)
 }
 
 // control starts, stops or restarts s.
@@ -381,7 +381,7 @@ func showServer(s serverInstall) int {
 	case have == "":
 		printInfo("version: unknown")
 	case compareVersions(version, have) > 0:
-		printInfo(fmt.Sprintf("version: %s — this wcp is %s, and wcp update "+
+		printInfo(fmt.Sprintf("version: %s - this wcp is %s, and wcp update "+
 			"server%s moves it on", have, version, betaWord(version)))
 	default:
 		printInfo("version: " + have)
@@ -393,7 +393,7 @@ func showServer(s serverInstall) int {
 		printInfo("data: " + s.DataDir)
 	}
 	if s.old {
-		printInfo("from before server.json — wcp update server moves it over")
+		printInfo("from before server.json - wcp update server moves it over")
 	} else {
 		printInfo("config: " + s.conf)
 	}
@@ -426,7 +426,7 @@ func updateServer(s serverInstall, args []string) int {
 		}
 	}
 	if s.Runner == runnerDocker {
-		printError("a Docker server updates with its image for now — rerun " +
+		printError("a Docker server updates with its image for now - rerun " +
 			"setup (sudo wcp setup server -d --mode docker …) on a newer wcp")
 		return 1
 	}
@@ -504,11 +504,11 @@ func checkServerUpdate(s serverInstall, self string, beta, force bool) error {
 		return nil
 	}
 	if version == "dev" {
-		return errors.New("this wcp is a build from source (dev) — add --force " +
+		return errors.New("this wcp is a build from source (dev) - add --force " +
 			"to put it on the server anyway")
 	}
 	if strings.Contains(version, "-") && !beta {
-		return fmt.Errorf("this wcp is %s, a test build — wcp update server beta "+
+		return fmt.Errorf("this wcp is %s, a test build - wcp update server beta "+
 			"puts it on the server", version)
 	}
 	have := serverVersion(s, self)
@@ -517,7 +517,7 @@ func checkServerUpdate(s serverInstall, self string, beta, force bool) error {
 	}
 	switch c := compareVersions(version, have); {
 	case c < 0:
-		return fmt.Errorf("the server runs %s, newer than this wcp (%s) — wcp "+
+		return fmt.Errorf("the server runs %s, newer than this wcp (%s) - wcp "+
 			"update%s first", have, version, betaWord(have))
 	case c == 0 && !s.old:
 		return fmt.Errorf("%w (%s)", errServerCurrent, have)
@@ -574,7 +574,7 @@ func moveServer(s serverInstall, self, target string) error {
 		}
 		if !answers(url, 10*time.Second) {
 			return errors.New("the new version did not start (" + why + "), and " +
-				"the one it had does not answer yet either — wcp get server says " +
+				"the one it had does not answer yet either - wcp get server says " +
 				"when it does")
 		}
 		return errors.New("the new version did not start (" + why +

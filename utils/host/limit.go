@@ -87,7 +87,7 @@ func (a *api) limitGuesses(next http.Handler) http.Handler {
 		minutes := int(wait.Minutes()) + 1
 		w.Header().Set("Retry-After", fmt.Sprint(int(wait.Seconds())+1))
 		http.Error(w, fmt.Sprintf(
-			"server: too many failed attempts from your address — try again in %d min",
+			"server: too many failed attempts from your address - try again in %d min",
 			minutes,
 		), http.StatusTooManyRequests)
 	})

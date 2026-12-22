@@ -89,8 +89,8 @@ func maybeHealHotkeyDaemon() {
 	os.MkdirAll(hotkeyStateDir(), 0o700)
 	os.WriteFile(hotkeyHealPath(), []byte(why), 0o600)
 	if why != "" && why != string(before) {
-		printWarn("the hotkey daemon could not start: " + why + " — wcp tries " +
-			"again every 10 minutes; wcp set hotkey all off stops it")
+		printWarn("the hotkey daemon could not start: " + why + " - it retries " +
+			"every 10 minutes (wcp set hotkey all off to stop)")
 	}
 }
 
@@ -326,7 +326,7 @@ func warnIfNoHost() {
 	key, _ := config.ReadStoredKey()
 	if user == "" || key == "" {
 		printWarn("paste needs a configured user+key against a self-hosted backend " +
-			"(wcp set user/key) — " +
+			"(wcp set user/key) - " +
 			"the hotkey is on, but wcpp will fail until then")
 	}
 }
@@ -428,7 +428,7 @@ func comboClash(combos map[string]hotkey.Combo) error {
 			continue
 		}
 		if other, taken := seen[combo.String()]; taken {
-			return fmt.Errorf("%s and %s would both use %q — pick a different combo",
+			return fmt.Errorf("%s and %s would both use %q - pick a different combo",
 				other, action, combo.String())
 		}
 		seen[combo.String()] = action

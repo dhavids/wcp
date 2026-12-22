@@ -249,7 +249,7 @@ func installServe(dataDir, listenHost string, port int) int {
 	case ip != "":
 		printInfo(fmt.Sprintf("reachable on the tailnet at http://%s:%d", ip, port))
 	default:
-		printWarn("Tailscale is not up yet — the server waits for it")
+		printWarn("Tailscale is not up yet - the server waits for it")
 	}
 	if note != "" {
 		printWarn(note)
@@ -292,7 +292,7 @@ func warnPlainHost(listenHost string) {
 		listenHost == "localhost" {
 		return
 	}
-	printWarn("serving plain http on " + listenHost + " — anything that can " +
+	printWarn("serving plain http on " + listenHost + " - anything that can " +
 		"reach it can try it, and tokens and filenames cross the network " +
 		"unencrypted (file contents stay encrypted)")
 }

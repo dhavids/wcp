@@ -47,7 +47,7 @@ func stopClient() int {
 		printError("could not record the stop: " + err.Error())
 		return 1
 	}
-	printInfo("stopped the hotkey daemon — it starts again at your next login, " +
+	printInfo("stopped the hotkey daemon - it restarts at your next login, " +
 		"or with wcp set hotkey all on")
 	return 0
 }

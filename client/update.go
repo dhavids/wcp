@@ -74,7 +74,7 @@ func installedWcp(self string) (string, error) {
 	if (name == "wcp" || name == "wcp.exe") && errors.Is(err, os.ErrNotExist) {
 		return self, nil
 	}
-	return "", errors.New("wcp is not installed yet — install it first")
+	return "", errors.New("wcp is not installed yet - install it first")
 }
 
 // restartAfterUpdate restarts what still runs the old binary: the hotkey
@@ -85,7 +85,7 @@ func restartAfterUpdate(exePath string) {
 		stopRunningDaemon()
 		if err := startDaemonBackground(exePath); err != nil {
 			printWarn("could not restart the hotkey daemon: " + err.Error() +
-				" — it starts with the next wcp command")
+				" - it starts with the next wcp command")
 		} else {
 			printInfo("restarted the hotkey daemon")
 		}
@@ -106,14 +106,14 @@ func restartAfterUpdate(exePath string) {
 	case err != nil:
 		printWarn("the server still runs the old version: " + err.Error())
 	case restarted:
-		printInfo("restarted the wcp server — wcp update server gives it its " +
-			"own copy, so updating wcp leaves it be")
+		printInfo("restarted the wcp server (wcp update server gives it its " +
+			"own copy, so updates leave it be)")
 	}
 }
 
 // serverCopyNote tells someone who updated wcp how to move a server that
 // keeps its own copy.
-const serverCopyNote = "the server keeps its own copy — wcp update server " +
+const serverCopyNote = "the server keeps its own copy - wcp update server " +
 	"moves it to the new wcp (wcp update server beta for a test build)"
 
 // Helpers

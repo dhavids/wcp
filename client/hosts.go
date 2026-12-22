@@ -143,7 +143,7 @@ func pickProfile(profiles []config.Profile, arg string) (config.Profile, error) 
 		)
 	}
 	return config.Profile{}, fmt.Errorf(
-		"%q matches more than one server — use its number (wcp list hosts)", arg,
+		"%q matches more than one server - use its number (wcp list hosts)", arg,
 	)
 }
 

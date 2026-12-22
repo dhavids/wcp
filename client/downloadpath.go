@@ -99,7 +99,7 @@ func resolveSavePath(f *Flags, originalName string) string {
 			return uniqueSaveName(path)
 		}
 		printWarn("can't save to " + f.OutFile + " (no such folder, or not " +
-			"writable) — saving to the download folder instead")
+			"writable) - saving to the download folder instead")
 	}
 	dir, dirName := "", ""
 	if f.DownloadDir != "" {

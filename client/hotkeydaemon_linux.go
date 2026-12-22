@@ -38,11 +38,11 @@ func processAlive(pid int) bool {
 
 func platformSupported() (bool, string) {
 	if os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != "" {
-		return false, "this is a Wayland session — the hotkey daemon needs X11, " +
+		return false, "this is a Wayland session - the hotkey daemon needs X11, " +
 			"no portal fallback yet"
 	}
 	if os.Getenv("DISPLAY") == "" {
-		return false, "no X11 DISPLAY is set — the hotkey daemon needs an X11 session"
+		return false, "no X11 DISPLAY is set - the hotkey daemon needs an X11 session"
 	}
 	return true, ""
 }

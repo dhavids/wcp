@@ -101,7 +101,7 @@ func (o setupOptions) check() error {
 	}
 	for _, name := range append(stepList(o.only+","+o.skip), stepList(o.start)...) {
 		if !knownStep(name) {
-			return errors.New("no setup step " + name + " — wcp setup server " +
+			return errors.New("no setup step " + name + " - wcp setup server " +
 				"--list-steps lists them")
 		}
 	}
@@ -128,8 +128,8 @@ func (o *setupOptions) parse(arg string, value func() (string, bool), ok *bool) 
 		o.listSteps, *ok = true, true
 		return true
 	case arg == "--beta":
-		printError("--beta: setup puts this wcp on the server — run wcp update " +
-			"beta first (setup.sh --beta fetches the newest test build itself)")
+		printError("--beta: run wcp update beta first; setup puts this wcp " +
+			"on the server")
 		return true
 	default:
 		return false
@@ -244,7 +244,7 @@ func (s *systemSetup) copySelf() error {
 	case have != "" && have != "dev" && version != "dev" &&
 		compareVersions(have, version) > 0:
 		printInfo("copy: the server's wcp is " + have + ", newer than this one (" +
-			version + ") — keeping it")
+			version + ") - keeping it")
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(systemCopyPath), 0o755); err != nil {
@@ -265,7 +265,7 @@ func (s *systemSetup) copySelf() error {
 // files into setupDir.
 func (s *systemSetup) generate() error {
 	if _, err := os.Stat(systemCopyPath); err != nil {
-		return errors.New("no wcp in " + systemCopyPath + " — run the copy step")
+		return errors.New("no wcp in " + systemCopyPath + " - run the copy step")
 	}
 	args := []string{"--server", "--setup", "-mode", s.mode}
 	if s.network != "" {
@@ -283,7 +283,7 @@ func (s *systemSetup) generate() error {
 	if s.build {
 		if _, err := os.Stat(filepath.Join(setupDir, "go.mod")); err != nil {
 			return errors.New("--build needs wcp's source in " + setupDir +
-				" — setup.sh fetches it there")
+				" - setup.sh fetches it there")
 		}
 		args = append(args, "-build")
 	}

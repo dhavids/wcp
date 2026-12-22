@@ -111,7 +111,7 @@ func confirmPermanent(codes []string) bool {
 	}
 	if !isTerminal(os.Stdin) {
 		printError("deleting " + strings.Join(perm, ", ") +
-			" is for good — add -y to confirm")
+			" is for good - add -y to confirm")
 		return false
 	}
 

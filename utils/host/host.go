@@ -147,7 +147,7 @@ func runShowLog(args []string) int {
 	path := filepath.Join(*dataDir, serverLogName)
 	err := rtlog.Tail(os.Stdout, path, *lines, *follow)
 	if os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "server: no log yet at %s — it starts with the server\n", path)
+		fmt.Fprintf(os.Stderr, "server: no log yet at %s - it starts with the server\n", path)
 		return 1
 	}
 	if err != nil {

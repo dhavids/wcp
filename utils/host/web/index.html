@@ -54,9 +54,8 @@
 
   <section id="signin" data-view hidden>
     <h2>Sign this browser in as <span class="who"></span></h2>
-    <p class="hint">On a device already signed in to wcp, run
-      <code>wcp invite --web</code> and open the link it prints here. Or paste
-      the link, or a <code>wcp join</code> line, below.</p>
+    <p class="hint">Run <code>wcp invite --web</code> on a signed-in device and
+      open its link, or paste it below.</p>
     <form id="signin-form">
       <div class="row">
         <input id="signin-input" autocomplete="off" spellcheck="false">
@@ -120,7 +119,7 @@
 
     <form id="ask-form" class="panel"><details>
       <summary>Request a file</summary>
-      <p class="hint">A one-time link anyone can use to send a file to your inbox.</p>
+      <p class="hint">A one-time link anyone can use to send files to your inbox.</p>
       <div class="row">
         <input id="ask-note" placeholder="Note for them (optional)" maxlength="300">
         <button type="submit">Make link</button>
