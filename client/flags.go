@@ -64,7 +64,8 @@ Usage:
   wcp                            read stdin; use this for MULTI-LINE text
   wcp <code>                     retrieve; falls back to uploading on a miss
   wcp . <code|url>               retrieve; errors on a miss
-  wcp <code|url> -o <file>       retrieve and save under a chosen name
+  wcp <code|url> -o <path>       retrieve and save at a chosen path (relative
+                                 to this folder; a folder keeps the name)
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
   wcpc [<file>]                  push the clipboard (text or an image), or a
                                  file, to your buffer

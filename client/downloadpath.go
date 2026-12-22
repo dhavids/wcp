@@ -90,8 +90,17 @@ func splitDownloadOverride(path string) (dir, name string) {
 // can't be created, falls back to the platform default instead, so a
 // save never just fails because a custom path went stale. The
 // filename is -d's own embedded name if it had one, else -o, else
-// originalName.
+// originalName. Without -d, -o is a path of its own, from the current
+// folder when relative; one whose folder can't take the file is warned
+// about, and its name goes in the download folder.
 func resolveSavePath(f *Flags, originalName string) string {
+	if f.OutFile != "" && f.DownloadDir == "" {
+		if path, ok := outFilePath(f.OutFile, originalName); ok {
+			return uniqueSaveName(path)
+		}
+		printWarn("can't save to " + f.OutFile + " (no such folder, or not " +
+			"writable) — saving to the download folder instead")
+	}
 	dir, dirName := "", ""
 	if f.DownloadDir != "" {
 		dir, dirName = splitDownloadOverride(f.DownloadDir)
@@ -108,7 +117,7 @@ func resolveSavePath(f *Flags, originalName string) string {
 
 	name := originalName
 	if f.OutFile != "" {
-		name = f.OutFile
+		name = filepath.Base(f.OutFile)
 	}
 	if dirName != "" {
 		name = dirName
@@ -125,4 +134,25 @@ func saveUnderDownloadDir(f *Flags, name string, data []byte) (string, error) {
 		return "", err
 	}
 	return outPath, nil
+}
+
+// outFilePath is where -o out saves a file named name: out itself, or
+// name inside out when out is a folder; false when out's folder does
+// not exist or can't be written to.
+func outFilePath(out, name string) (string, bool) {
+	path, err := filepath.Abs(out)
+	if err != nil {
+		return "", false
+	}
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		return filepath.Join(path, filepath.Base(name)), canWriteDir(path)
+	}
+	if strings.HasSuffix(out, "/") || strings.HasSuffix(out, string(filepath.Separator)) {
+		return "", false
+	}
+	info, err := os.Stat(filepath.Dir(path))
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	return path, canWriteDir(filepath.Dir(path))
 }

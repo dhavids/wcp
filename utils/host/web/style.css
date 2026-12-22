@@ -220,3 +220,20 @@ tr.viewer-row pre { max-height: 45vh; background: var(--bg); }
   td.actions { width: 10.5rem; }
   td.actions button.small { padding: 0.25rem 0.4rem; font-size: 0.8rem; }
 }
+
+/* Holding a row copies or downloads it: the row tints while pressed and
+   turns the accent colour once the hold counts */
+tbody tr.pressing td { background: var(--panel); transition: background 0.5s; }
+tbody tr.held td { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); }
+td.file .taken { color: var(--accent); font-size: 0.9rem; font-weight: 600; }
+.file-row { align-items: center; }
+
+/* On touch screens the phone's own selection and callout would take the
+   long press */
+@media (pointer: coarse) {
+  tbody tr:not(.viewer-row) td {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}

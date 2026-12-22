@@ -9,6 +9,8 @@
   const NAME_PREFIX = encoder.encode("wcp-name:");
   const MAX_UPLOAD = 100 * 1024 * 1024;
   const PREVIEW_LEN = 25;
+  // HOLD_MS is how long a press on a row takes to copy or download it
+  const HOLD_MS = 500;
   // SHOWN_ROWS is how many entries a list shows before its "Show all"
   const SHOWN_ROWS = 3;
   // expanded holds the ids of the lists showing all their entries
@@ -90,39 +92,156 @@
     return { user: parts[parts.length - 2], code, key };
   }
 
-  function offerDownload(bytes, name) {
-    const button = el("button", { type: "button", textContent: "Download" });
-    button.onclick = () => {
-      const url = URL.createObjectURL(new Blob([bytes]));
-      el("a", { href: url, download: name }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    };
+  // saveBytes hands bytes to the browser as a download called name
+  function saveBytes(bytes, name) {
+    const url = URL.createObjectURL(new Blob([bytes]));
+    el("a", { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function offerDownload(bytes, name, text = "Download") {
+    const button = el("button", { type: "button", textContent: text });
+    button.onclick = () => saveBytes(bytes, name);
     return button;
   }
 
-  // render shows plain in box: a named file (from its "wcp-name:" first
-  // line) as a download, text as text, anything else as a download
-  function render(box, plain, fallbackName) {
-    box.replaceChildren();
+  // copyText puts text on the clipboard and says whether it worked; plain
+  // http pages have no clipboard API, so it falls back to execCommand
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      const area = el("textarea", { value: text });
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      const done = document.execCommand("copy");
+      area.remove();
+      return done;
+    }
+  }
+
+  // flash shows text on button for a moment, then puts its label back
+  function flash(button, text) {
+    const label = button.dataset.label || button.textContent;
+    button.dataset.label = label;
+    button.textContent = text;
+    clearTimeout(button.flashTimer);
+    button.flashTimer = setTimeout(() => { button.textContent = label; }, 1500);
+  }
+
+  function offerCopy(text, className) {
+    const button = el("button", { type: "button", className, textContent: "Copy" });
+    button.onclick = async () => flash(button,
+      await copyText(text) ? "Copied" : "Could not copy");
+    return button;
+  }
+
+  // classify reads plain as a named file (from its "wcp-name:" first
+  // line), text, or else a file called fallbackName
+  function classify(plain, fallbackName) {
     const newline = plain.indexOf(10);
     if (newline > 0 && NAME_PREFIX.every((b, i) => plain[i] === b)) {
-      const name = new TextDecoder().decode(plain.subarray(NAME_PREFIX.length, newline));
-      const body = plain.subarray(newline + 1);
-      box.append(el("p", { className: "name", textContent: name }),
-        el("p", { className: "hint", textContent: humanSize(body.length) }),
-        offerDownload(body, name));
-      return;
+      return {
+        name: new TextDecoder().decode(plain.subarray(NAME_PREFIX.length, newline)),
+        bytes: plain.subarray(newline + 1),
+      };
     }
     try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
-      const download = offerDownload(plain, fallbackName + ".txt");
-      download.textContent = "Download as a file";
-      box.append(el("pre", { textContent: text }), download);
+      return { text: new TextDecoder("utf-8", { fatal: true }).decode(plain),
+        bytes: plain, name: fallbackName + ".txt" };
     } catch (err) {
-      box.append(el("p", { className: "name", textContent: fallbackName }),
-        el("p", { className: "hint", textContent: humanSize(plain.length) }),
-        offerDownload(plain, fallbackName));
+      return { name: fallbackName, bytes: plain };
     }
+  }
+
+  // render shows an item in box: text with Copy and Download, a file as
+  // its size and Download, with its name unless titled already shows it
+  function render(box, item, titled) {
+    box.replaceChildren();
+    if (item.text !== undefined) {
+      box.append(el("pre", { textContent: item.text }), el("div",
+        { className: "row" }, [offerCopy(item.text),
+          offerDownload(item.bytes, item.name, "Download as a file")]));
+      return;
+    }
+    if (!titled) box.append(el("p", { className: "name", textContent: item.name }));
+    box.append(el("div", { className: "row file-row" }, [
+      offerDownload(item.bytes, item.name),
+      el("span", { className: "hint", textContent: humanSize(item.bytes.length) }),
+    ]));
+  }
+
+  // holdToTake makes a long press on tr (not on its buttons) copy its
+  // entry when it is text and download it when it is a file, named by
+  // nameOf when the entry carries no name of its own. The copy
+  // waits for the release, as phones allow the clipboard only right
+  // after a touch ends; moving the pointer, as a scroll does, cancels.
+  function holdToTake(tr, load, nameOf) {
+    let timer = 0;
+    let start = null;
+    let item = null;
+    let ready = null;
+    const reset = () => {
+      clearTimeout(timer);
+      start = null;
+      tr.classList.remove("pressing", "held");
+    };
+    tr.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || event.target.closest("button")) return;
+      start = { x: event.clientX, y: event.clientY };
+      tr.classList.add("pressing");
+      timer = setTimeout(() => {
+        tr.classList.add("held");
+        if (!item) {
+          item = load().then((plain) => classify(plain, nameOf()));
+          item.then((got) => { ready = got; }, () => {});
+        }
+      }, HOLD_MS);
+    });
+    tr.addEventListener("pointermove", (event) => {
+      if (start && Math.hypot(event.clientX - start.x,
+        event.clientY - start.y) > 8) reset();
+    });
+    tr.addEventListener("pointerup", async () => {
+      const held = tr.classList.contains("held");
+      reset();
+      if (!held || !item) return;
+      try {
+        // Text already loaded is copied inside this event
+        const got = ready || await item;
+        if (got.text === undefined) {
+          saveBytes(got.bytes, got.name);
+          note(tr, "Downloading");
+          return;
+        }
+        note(tr, await copyText(got.text) ? "Copied" :
+          "Could not copy, hold again");
+      } catch (err) {
+        item = null;
+        note(tr, err.message);
+      }
+    });
+    for (const name of ["pointercancel", "pointerleave"]) {
+      tr.addEventListener(name, reset);
+    }
+    // A phone's own long-press menu would take over the hold
+    tr.addEventListener("contextmenu", (event) => {
+      if (start) event.preventDefault();
+    });
+  }
+
+  // note shows text at the start of tr's file cell for a moment, ahead
+  // of a name the cell may cut short
+  function note(tr, text) {
+    const cell = tr.querySelector("td.file");
+    if (!cell) return;
+    cell.querySelector(".taken")?.remove();
+    const span = el("span", { className: "taken", textContent: text + " " });
+    cell.prepend(span);
+    setTimeout(() => span.remove(), 2000);
   }
 
   // unseal decrypts a fetched body with key; a body wcp did not encrypt
@@ -201,7 +320,7 @@
     status.textContent = "Decrypting…";
     await pause();
     try {
-      render($("share-result"), unseal(bytes, key), code);
+      render($("share-result"), classify(unseal(bytes, key), code), false);
       if (once) {
         $("share-status").textContent = "This link worked once and is now used up: " +
           "save what you need before leaving the page.";
@@ -499,6 +618,8 @@
         el("td", { className: "when", textContent: shortDate(new Date(row.sent_at)) }),
         actions,
       ]);
+      holdToTake(tr, () => loadInboxItem(row.id),
+        () => row.name.replace(/\.txt$/, ""));
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);
     }
@@ -626,6 +747,8 @@
         el("td", { className: "when", textContent: when }),
         actions,
       ]);
+      holdToTake(tr, () => loadEntry(row.code, () => {}),
+        () => (row.name || row.code).replace(/\.txt$/, ""));
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);
       if (row.label) sealed.push([row, file]);
@@ -811,7 +934,9 @@
   }
 
   // loadEntry fetches and decrypts one of the user's codes
-  async function loadEntry(code) {
+  async function loadEntry(code, status = (text) => {
+    $("viewer-status").textContent = text;
+  }) {
     const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code);
     if (resp.status === 404) {
       throw new Error(code === "buffer" ? "Your buffer is empty." :
@@ -819,7 +944,7 @@
     }
     if (!resp.ok) throw new Error(await errorText(resp));
     const bytes = new Uint8Array(await resp.arrayBuffer());
-    $("viewer-status").textContent = "Decrypting…";
+    status("Decrypting…");
     await pause();
     try {
       return unseal(bytes, login.key);
@@ -844,8 +969,12 @@
     $("viewer-status").textContent = "Fetching…";
     viewer.scrollIntoView({ behavior: "smooth", block: "nearest" });
     try {
-      const plain = await load(code);
-      render($("viewer-result"), plain, (filename || code).replace(/\.txt$/, ""));
+      const fallback = (filename || code).replace(/\.txt$/, "");
+      const item = classify(await load(code), fallback);
+      if (item.text === undefined) {
+        $("viewer-title").textContent = code + " · " + item.name;
+      }
+      render($("viewer-result"), item, true);
     } catch (err) {
       fail("viewer-error", err.message);
     }
@@ -1164,11 +1293,7 @@
       const link = await resp.json();
       const url = location.origin + base + "/" + link.code;
       const shown = el("code", { textContent: url });
-      const copy = el("button", { type: "button", className: "link",
-        textContent: "Copy" });
-      copy.onclick = () => navigator.clipboard.writeText(url).then(() => {
-        copy.textContent = "Copied";
-      });
+      const copy = offerCopy(url, "link");
       $("ask-status").replaceChildren("Works once, until " +
         shortDate(new Date(link.expires)) + ": ", shown, " ", copy);
       $("ask-form").querySelector("input").value = "";
