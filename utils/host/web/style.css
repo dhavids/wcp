@@ -156,15 +156,29 @@ input[type="file"] {
    chosen" stays muted */
 input[type="file"].picked { color: var(--fg); }
 
+/* The picker and its × share one box, the × at its right end. A narrow
+   screen gives the picker its own line rather than squeeze it */
+.picker {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.picker input[type="file"] { border: 0; background: none; }
+
 #upload-clear {
-  align-self: center;
+  margin-right: 0.6rem;
   padding: 0 0.2rem;
-  color: var(--muted);
+  color: var(--bad);
   font-size: 1.4rem;
   line-height: 1;
 }
 
-#upload-clear:hover { color: var(--fg); }
+#upload-clear:hover { opacity: 0.75; }
 
 input[type="file"]::file-selector-button {
   margin-right: 0.6rem;

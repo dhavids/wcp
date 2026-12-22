@@ -98,9 +98,11 @@
       <p class="hint">Type or paste text, or pick files.</p>
       <textarea id="upload-text" rows="1" spellcheck="false"></textarea>
       <div class="row">
-        <input id="upload-file" type="file" multiple>
-        <button id="upload-clear" class="link" type="button" hidden
-          title="Clear the picked files" aria-label="Clear the picked files">×</button>
+        <span class="picker">
+          <input id="upload-file" type="file" multiple>
+          <button id="upload-clear" class="link" type="button" hidden
+            title="Clear the picked files" aria-label="Clear the picked files">×</button>
+        </span>
         <select id="upload-bundle" hidden
           title="Zip: one code for all the files. Each: a code per file.">
           <option value="zip" title="One code holding a zip of all the files">Zip</option>
