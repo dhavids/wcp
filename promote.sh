@@ -242,7 +242,7 @@ step_beta() {
     git push "$REMOTE" "$tag"
     print_info "pushed beta $tag -- the workflow builds a pre-release:"
     print_info "  https://github.com/dhavids/wcp/actions"
-    print_info "test machines take it with: wcp --update --beta"
+    print_info "test machines take it with: wcp update beta"
 }
 
 step_release() {

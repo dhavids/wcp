@@ -19,12 +19,15 @@ function Write-Info($msg) {
 
 function Resolve-Tag {
     if ($Beta) {
-        # GitHub lists releases newest first, betas (pre-releases) included
-        $list = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases?per_page=1"
-        if (-not $list) {
+        # The newest published release, betas included: GitHub's list
+        # is not in date or version order
+        $list = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases?per_page=100"
+        $newest = @($list) | Where-Object { $_.published_at } |
+            Sort-Object { [datetime]$_.published_at } -Descending | Select-Object -First 1
+        if (-not $newest) {
             throw "no published release found for $Repo"
         }
-        return @($list)[0].tag_name
+        return $newest.tag_name
     }
     if ($Version -ne "latest") {
         return $Version

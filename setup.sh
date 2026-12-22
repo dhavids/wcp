@@ -62,9 +62,11 @@ USAGE
 release_tag() {
     local tag="${WCP_VERSION:-}" target
     if [ "$tag" = "beta" ]; then
-        # GitHub lists releases newest first, betas (pre-releases) included
-        tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" |
-            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)"
+        # The highest version, betas included: GitHub's list is not in
+        # version order. A ~ sorts a beta before its release.
+        tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" |
+            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' |
+            sed 's/-/~/' | sort -V | tail -1 | sed 's/~/-/' || true)"
     elif [ -z "$tag" ]; then
         # /releases/latest redirects to /releases/tag/<tag>
         target="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
