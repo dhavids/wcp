@@ -357,3 +357,8 @@ wcp set hotkey all on          # all three (all off turns them off)
 ```
 
 Every command and option: `wcp -h`, or [COMMANDS.md](COMMANDS.md).
+
+## Support
+
+wcp is free and stays free. If it saves you time, you can
+[buy me a coffee](https://buymeacoffee.com/druzeey).
