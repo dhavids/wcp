@@ -1,6 +1,7 @@
 #!/bin/bash
 # Reverses setup.sh/server --setup: stops and removes the running
-# service (systemd unit or Docker container+compose), removes swcp.
+# service (systemd unit or Docker container+compose), removes swcp and
+# the cloudflared service setup.sh's tunnel step installed.
 # Destructive extras are opt-in and separate from the base teardown:
 # --purge-data wipes the data directory (every user's blobs/indexes),
 # --remove-user deletes the admin sudo user setup-ssh.sh created.
@@ -13,6 +14,8 @@ source "$SCRIPT_DIR/utils/sh/guard.sh"
 readonly UNIT_PATH="/etc/systemd/system/wcp-server.service"
 readonly SWCP_PATH="/usr/local/bin/swcp"
 readonly DEFAULT_DATA_DIR="/var/lib/wcp"
+readonly TUNNEL_CONFIG="/etc/cloudflared/config.yml"
+readonly TUNNEL_MARK="# Written by wcp's setup.sh"
 
 MODE=""
 ADMIN_USER=""
@@ -99,6 +102,23 @@ step_purge_data() {
     fi
 }
 
+# step_remove_tunnel stops the cloudflared that setup.sh's tunnel step set
+# up. A cloudflared configured some other way is left running. The tunnel
+# and its DNS record stay in the Cloudflare account, so a rebuilt box
+# can take them back; it prints how to delete them.
+step_remove_tunnel() {
+    if [ ! -f "$TUNNEL_CONFIG" ] || ! grep -qF "$TUNNEL_MARK" "$TUNNEL_CONFIG"; then
+        return
+    fi
+    local host
+    host="$(sed -n 's/^ *- hostname: *//p' "$TUNNEL_CONFIG" | head -1)"
+    cloudflared service uninstall 2> /dev/null || systemctl disable --now cloudflared
+    rm -f "$TUNNEL_CONFIG"
+    print_info "stopped cloudflared and removed $TUNNEL_CONFIG"
+    print_info "to delete the tunnel too: sudo cloudflared tunnel delete wcp-$(hostname -s)"
+    print_info "and remove the DNS record for $host in the Cloudflare dashboard"
+}
+
 step_remove_user() {
     if [ -z "$REMOVE_USER" ]; then
         return
@@ -147,6 +167,7 @@ else
     step_stop_docker
 fi
 step_remove_swcp
+step_remove_tunnel
 step_purge_data
 step_remove_user
 

@@ -114,14 +114,20 @@ sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
     --data-dir /srv/wcp-data --tailnet-port 8443 --public-host wcp.example.com
 ```
 
-- **Server repo route** (default): uses `--server-repo DIR`, else the
-  admin's `~/server` (`git pull --ff-only` as its owner), else clones
-  `dhavids/server` into `/opt/wcp/server` and keeps it there for later
-  runs. Writes `wcp/cloudflared.ingress.<name>.yml` (dropping any other
-  wcp fragment on the box), runs `cloudflared/reconfigure.sh`, or
-  `start.sh -t <hostname> -s wcp` on a box with no tunnel yet (prints a
-  Cloudflare login link once), then `cloudflared tunnel route dns`
-  (`--overwrite-dns` moves a name that routes to another tunnel today).
+- **Login route** (default): installs cloudflared from its release
+  `.deb` if needed, runs `cloudflared tunnel login` once (prints a link;
+  the cert lands in `/root/.cloudflared/cert.pem`), creates the tunnel
+  `wcp-<hostname -s>` with its credentials in
+  `/etc/cloudflared/<name>.json` (or fetches them with `tunnel token
+  --cred-file` when the tunnel outlived the box), writes
+  `/etc/cloudflared/config.yml` headed `# Written by wcp's setup.sh`,
+  runs `cloudflared tunnel route dns` (`--overwrite-dns` moves a name
+  that routes to another tunnel today), and installs or restarts the
+  `cloudflared` service. A config without that header, or a token-run
+  service, belongs to something else: setup refuses unless that config
+  already serves the hostname (`--skip tunnel` leaves it alone).
+  `teardown.sh` stops a cloudflared setup wrote and prints how to delete
+  the tunnel and DNS record, which it leaves in the account.
 - **Token route** (`--cloudflare-token <t>`, or `-` to paste it): for a
   tunnel made in the Cloudflare dashboard. Installs cloudflared from its
   release `.deb` if needed and runs `cloudflared service install <t>`;

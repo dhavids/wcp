@@ -11,9 +11,9 @@ set -euo pipefail
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO="dhavids/wcp"
-readonly SERVER_REPO_URL="https://github.com/dhavids/server.git"
-# Where setup clones the server repo when the admin has no checkout
-readonly SERVER_REPO_HOME="/opt/wcp/server"
+# TUNNEL_MARK heads the cloudflared config setup writes, so a rerun knows
+# the file is its own to rewrite
+readonly TUNNEL_MARK="# Written by wcp's setup.sh"
 source "$SCRIPT_DIR/utils/sh/print.sh"
 source "$SCRIPT_DIR/utils/sh/guard.sh"
 
@@ -25,7 +25,6 @@ DATA_DIR=""
 BUILD=""
 TAILNET_PORT=""
 PUBLIC_HOST=""
-SERVER_REPO=""
 CF_TOKEN=""
 OVERWRITE_DNS=""
 ONLY=""
@@ -56,12 +55,10 @@ Optional:
                        127.0.0.1 behind a tunnel
   --public-host HOST   Publish wcp at https://HOST through a Cloudflare
                        Tunnel (the tunnel step) and check it answers
-  --server-repo DIR    The server repo checkout the tunnel step uses
-                       (default: ~/server, else a clone in /opt/wcp/server)
   --overwrite-dns      Point --public-host at this box's tunnel even if
                        its DNS record routes somewhere else today
   --cloudflare-token T Use a tunnel made in the Cloudflare dashboard
-                       instead of the server repo; T is its token, or -
+                       instead of logging in; T is its token, or -
                        to paste it at a prompt
   --only STEPS         Run only these comma-separated steps
   --skip STEPS         Run all steps except these comma-separated ones
@@ -219,7 +216,7 @@ step_tunnel() {
     if [ -n "$CF_TOKEN" ]; then
         tunnel_with_token
     else
-        tunnel_with_server_repo
+        tunnel_with_login
     fi
 }
 
@@ -287,75 +284,86 @@ tailnet_name() {
     tailscale status --json | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -1
 }
 
-# tunnel_with_server_repo adds wcp's hostname to this box's own tunnel,
-# run by the server repo's cloudflared scripts. Any other wcp hostname
-# on the box is dropped, since a box runs one wcp.
-tunnel_with_server_repo() {
-    local repo name fragment
-    repo="$(server_repo)"
-    name="${PUBLIC_HOST%%.*}"
-    fragment="$repo/wcp/cloudflared.ingress.$name.yml"
-    find "$repo/wcp" -maxdepth 1 -name 'cloudflared.ingress*.yml' \
-        ! -path "$fragment" -print -delete |
-        sed 's/^/[INFO] tunnel: removed /'
-    printf '  - hostname: %s\n    service: http://%s\n' \
-        "$PUBLIC_HOST" "$(local_addr)" > "$fragment"
-    chown --reference="$repo" "$fragment"
-    print_info "tunnel: $PUBLIC_HOST -> http://$(local_addr)"
-
-    if [ -f "$repo/cloudflared/.env" ]; then
-        bash "$repo/cloudflared/reconfigure.sh"
-    else
-        bash "$repo/cloudflared/start.sh" -t "$(hostname -s)" -s wcp
-    fi
-    local tunnel
-    tunnel="$(sed -n 's/^CF_TUNNEL_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' \
-        "$repo/cloudflared/.env")"
-    local route=(cloudflared tunnel route dns)
-    [ -n "$OVERWRITE_DNS" ] && route+=(--overwrite-dns)
-    if "${route[@]}" "$tunnel" "$PUBLIC_HOST" 2>&1 |
-        sed 's/^/[INFO] tunnel: /'; then
-        return
-    fi
-    print_warn "tunnel: could not add the DNS record; if $PUBLIC_HOST already"
-    print_warn "points elsewhere, rerun with --overwrite-dns"
-}
-
-# server_repo prints the server repo checkout to use, updating it, or
-# cloning one into SERVER_REPO_HOME when the admin has none.
-server_repo() {
-    local owner="${SUDO_USER:-root}" home repo
-    home="$(getent passwd "$owner" | cut -d: -f6)"
-    repo="$SERVER_REPO"
-    if [ -z "$repo" ]; then
-        for repo in "$home/server" "$SERVER_REPO_HOME" ""; do
-            [ -f "$repo/cloudflared/lib.sh" ] && break
-        done
-    fi
-    if [ -z "$repo" ]; then
-        if ! command -v git &> /dev/null; then
-            print_error "tunnel: git is needed to fetch the server repo; or use"
-            print_error "--cloudflare-token with a tunnel made in the dashboard"
-            exit 1
+# tunnel_with_login runs this box's own tunnel, wcp-<box>: it logs in to
+# Cloudflare once (a link to open in a browser), creates the tunnel, points
+# --public-host at it and runs cloudflared as a service. A cloudflared that
+# something else set up is left alone.
+tunnel_with_login() {
+    local dir="/etc/cloudflared" name id
+    local config="$dir/config.yml" cert="/root/.cloudflared/cert.pem"
+    name="wcp-$(hostname -s)"
+    local creds="$dir/$name.json"
+    if [ -f "$config" ] && ! grep -qF "$TUNNEL_MARK" "$config"; then
+        if grep -q "hostname: *$PUBLIC_HOST *$" "$config"; then
+            print_info "tunnel: this box's cloudflared already serves $PUBLIC_HOST"
+            return
         fi
-        print_info "tunnel: cloning the server repo into $SERVER_REPO_HOME" >&2
-        mkdir -p "$(dirname "$SERVER_REPO_HOME")"
-        git clone -q "$SERVER_REPO_URL" "$SERVER_REPO_HOME" >&2
-        echo "$SERVER_REPO_HOME"
-        return
-    fi
-    if [ ! -f "$repo/cloudflared/lib.sh" ]; then
-        print_error "tunnel: $repo is not a server repo checkout" >&2
+        print_error "tunnel: this box already runs a cloudflared tunnel set up another"
+        print_error "way ($config): add $PUBLIC_HOST -> http://$(local_addr) to its"
+        print_error "ingress, or rerun with --skip tunnel"
         exit 1
     fi
-    local repo_owner
-    repo_owner="$(stat -c %U "$repo")"
-    if sudo -u "$repo_owner" git -C "$repo" pull -q --ff-only >&2; then
-        print_info "tunnel: updated the server repo in $repo" >&2
-    else
-        print_warn "tunnel: could not update $repo; using it as it is" >&2
+    if [ ! -f "$config" ] && [ -f /etc/systemd/system/cloudflared.service ]; then
+        print_error "tunnel: this box runs cloudflared with a dashboard token: give that"
+        print_error "tunnel the hostname $PUBLIC_HOST, or rerun with --skip tunnel"
+        exit 1
     fi
-    echo "$repo"
+    command -v cloudflared &> /dev/null || install_cloudflared
+
+    export TUNNEL_ORIGIN_CERT="$cert"
+    if [ ! -f "$cert" ]; then
+        print_info "tunnel: open the link below and pick the domain of $PUBLIC_HOST"
+        HOME=/root cloudflared tunnel login
+    fi
+    mkdir -p "$dir"
+    id="$(tunnel_id "$name")"
+    if [ -z "$id" ]; then
+        cloudflared tunnel create --credentials-file "$creds" "$name" |
+            sed 's/^/[INFO] tunnel: /'
+        id="$(tunnel_id "$name")"
+    elif [ ! -f "$creds" ]; then
+        # The tunnel outlived this box's copy of its credentials
+        cloudflared tunnel token --cred-file "$creds" "$name" > /dev/null
+    fi
+    if [ -z "$id" ] || [ ! -f "$creds" ]; then
+        print_error "tunnel: could not create the tunnel $name"
+        exit 1
+    fi
+    chmod 600 "$creds"
+
+    local old=""
+    [ -f "$config" ] && old="$(cat "$config")"
+    cat > "$config" << CONFIG
+$TUNNEL_MARK; rerunning it rewrites this file.
+tunnel: $id
+credentials-file: $creds
+
+ingress:
+  - hostname: $PUBLIC_HOST
+    service: http://$(local_addr)
+  - service: http_status:404
+CONFIG
+    print_info "tunnel: $PUBLIC_HOST -> http://$(local_addr) through $name"
+
+    local route=(cloudflared tunnel route dns)
+    [ -n "$OVERWRITE_DNS" ] && route+=(--overwrite-dns)
+    if ! "${route[@]}" "$name" "$PUBLIC_HOST" 2>&1 | sed 's/^/[INFO] tunnel: /'; then
+        print_warn "tunnel: could not add the DNS record; if $PUBLIC_HOST already"
+        print_warn "points elsewhere, rerun with --overwrite-dns"
+    fi
+
+    if [ ! -f /etc/systemd/system/cloudflared.service ]; then
+        cloudflared service install
+        systemctl enable --now cloudflared
+    elif [ "$old" != "$(cat "$config")" ] || ! systemctl is-active -q cloudflared; then
+        systemctl restart cloudflared
+    fi
+    print_info "tunnel: cloudflared is running"
+}
+
+# tunnel_id prints the id of the tunnel called $1, or nothing.
+tunnel_id() {
+    cloudflared tunnel list 2> /dev/null | awk -v n="$1" '$2 == n {print $1}'
 }
 
 # tunnel_with_token runs cloudflared for a tunnel made in the Cloudflare
@@ -426,7 +434,6 @@ while [ $# -gt 0 ]; do
         --beta) export WCP_VERSION="beta"; shift ;;
         --tailnet-port) TAILNET_PORT="$2"; shift 2 ;;
         --public-host) PUBLIC_HOST="$2"; shift 2 ;;
-        --server-repo) SERVER_REPO="$2"; shift 2 ;;
         --cloudflare-token) CF_TOKEN="$2"; shift 2 ;;
         --overwrite-dns) OVERWRITE_DNS="1"; shift ;;
         --only) ONLY="$2"; shift 2 ;;

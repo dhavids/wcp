@@ -31,15 +31,18 @@ without the aliases.
 ## Host your own server
 
 One machine runs the server; every device (including that one) runs
-`wcp`. There are a few ways to reach it:
+`wcp`. Pick how your devices reach it:
 
-- **Over [Tailscale](https://tailscale.com)** (the default for
-  `wcp serve`): nothing is exposed to the internet, there is no domain
-  or certificate to set up, and Tailscale encrypts the traffic between
-  your devices.
-- **On another address** with `wcp serve --host <ip>`, such as your LAN.
-- **As a public server** on a VPS or behind a tunnel; see
-  [A public server](#a-public-server) below.
+- **Private, over [Tailscale](https://tailscale.com):** only devices on
+  your tailnet can reach the server. There is no domain or certificate
+  to set up and nothing is open to the internet. Start here if all your
+  devices can run Tailscale.
+- **Public, through [Cloudflare](https://www.cloudflare.com):** the
+  server gets an address on your own domain, such as
+  `https://wcp.example.com`, that works from anywhere, including the
+  browser of someone you share a file with. See
+  [A public server](#a-public-server). It can be reachable over
+  Tailscale as well, for large uploads.
 
 The quickest start, on a machine that's on your tailnet:
 
@@ -76,14 +79,18 @@ signs it in; without it, it isn't signed in as anyone).
 | let jones back in after losing a device, or all of them | `wcp admin reset jones`, then send them the line | the server |
 
 `wcp invite --web` does the same as `wcp invite` for a browser.
-`wcp admin reset` is the only way to make a new line from the server:
-it issues jones a new token, so all their devices and browsers are signed
-out until they join again. The line has no encryption key (the server
-never holds it, unless the server machine is itself signed in as
-jones), so a device that rejoins keeps the key it already has.
-A brand-new device needs the key copied over: `wcp get key` on one of
-jones's devices, `wcp set key <key>` on the new one. If every device is
-gone, so is the key, and their earlier files can't be opened.
+
+A line from `wcp invite` carries jones's encryption key, so the new
+device can open their files straight away. The server never holds
+anyone's key, so a line from `wcp admin reset` comes without one:
+
+- **A device was lost or stolen:** `wcp admin reset jones` signs out
+  all of jones's devices and browsers. Each one that's still in hand
+  joins again with the new line and keeps its key. On a new device,
+  also copy the key across: `wcp get key` on one of jones's devices,
+  `wcp set key <key>` on the new one.
+- **Every device is gone:** the key went with them, and files uploaded
+  before can't be opened. After joining, `wcp set key` makes a new key.
 
 ### Running the server
 
@@ -194,40 +201,83 @@ codes. On the server, `wcp admin debug 10m` does the same per request.
 
 ### A public server
 
-To reach the server from anywhere, `setup.sh` installs it as a system
-service or a Docker container and publishes it through a Cloudflare
-Tunnel, so nothing is opened on the firewall:
+A public server runs on a Linux machine (a VPS, or a box at home) and
+is published through a free Cloudflare Tunnel: Cloudflare carries the
+traffic to it, so no port is opened on the firewall and there is no
+certificate to manage. You need a domain of your own.
+
+**1. Put your domain on Cloudflare** (once per domain):
+
+1. Sign in at [dash.cloudflare.com](https://dash.cloudflare.com), add
+   your domain and choose the Free plan.
+2. Cloudflare shows two nameservers. At the company you bought the
+   domain from, replace the domain's nameservers with those two (turn
+   off DNSSEC there first, if it is on).
+3. Wait until Cloudflare lists the domain as **Active**; it emails you.
+   This takes minutes to a day.
+
+Cloudflare then runs all of the domain's DNS, so setup can add the
+server's record itself. Don't add a record for the server's name by
+hand.
+
+**2. Install the server** on the machine, as a user that can use
+`sudo`. Pick bare (simplest: one program run as a system service) or
+Docker (if the machine already runs containers):
 
 ```
-sudo bash setup.sh --mode docker --public-host wcp.example.com
+git clone https://github.com/dhavids/wcp.git && cd wcp
+sudo bash setup.sh --mode bare --public-host wcp.example.com
+# or: sudo bash setup.sh --mode docker --public-host wcp.example.com
 ```
 
-The tunnel comes from one of two places:
+The first time, setup prints a Cloudflare link: open it in any browser,
+sign in, pick your domain and authorize. Setup then creates the tunnel
+and the DNS record, starts the server, and checks that
+`https://wcp.example.com` answers. If the name already points somewhere
+else, setup says so; rerun with `--overwrite-dns` to move it.
 
-- **The [server](https://github.com/dhavids/server) repo** (default):
-  setup uses your `~/server` checkout (updating it), or clones one into
-  `/opt/wcp/server`. The first run on a box prints a Cloudflare login
-  link; after that it adds the hostname and its DNS record itself.
-- **A tunnel made in the Cloudflare dashboard:** add
-  `--cloudflare-token -` and paste the tunnel's token. Then give the
-  tunnel the public hostname in the dashboard, with the service
-  `http://127.0.0.1:8081`.
+On a fresh VPS where you only have root, `sudo bash setup-ssh.sh --help`
+shows how to create that sudo user first.
 
-Manage the server with the same `wcp add` / `wcp admin` on that
-machine, passing the public address with `--host` so join lines use
-it. Through Cloudflare an upload can be up to about 75 MB.
+**3. Add users** with the wcp client on the same machine, passing the
+public address so join lines use it:
 
-With both `--public-host` and `--tailnet-port`, setup tells the server
-both addresses. Signed-in devices learn them and use the tailnet one
-whenever they can reach it, so larger uploads go through there, and
-the public one otherwise. Codes and links you hand out always use the
-public address. To change the addresses later:
+```
+curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash
+sudo "$(command -v wcp)" add alice --host https://wcp.example.com   # bare
+wcp add alice --host https://wcp.example.com                        # Docker
+```
+
+Then `wcp join <line>` on each of alice's devices, as above.
+
+**Also over Tailscale** (optional): through Cloudflare an upload can be
+up to about 75 MB. Add `--tailnet-port 8443` to setup on a machine
+that's on your tailnet, and devices use the tailnet address whenever
+they can reach it, for larger uploads, and the public one otherwise.
+Codes and links you hand out always use the public address. To change
+the addresses later:
 
 ```
 wcp admin routes                                  # show them
 wcp admin routes --tailnet https://box.ts.net:8443
 wcp admin routes --public none                    # clear one
 ```
+
+**Limit failed guesses** (recommended): in the Cloudflare dashboard,
+under your domain's Security → WAF → Rate limiting rules, add a rule
+(the free plan allows one) for the server's hostname that blocks an
+address making more than 60 requests in 10 seconds. wcp itself also
+blocks an address after 20 wrong guesses in 10 minutes.
+
+**A tunnel made in the dashboard instead:** create it under Zero Trust →
+Networks → Tunnels, then pass `--cloudflare-token -` to setup and paste
+its token. Give the tunnel the public hostname in the dashboard, with
+the service `http://127.0.0.1:8081`.
+
+**Removing it:** `sudo bash teardown.sh --mode bare` (or `docker`)
+stops the server and the tunnel; it prints how to delete the tunnel and
+DNS record from your Cloudflare account. Data stays unless you add
+`--purge-data`.
 
 ## Common Commands
 
