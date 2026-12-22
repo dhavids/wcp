@@ -2,11 +2,7 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"syscall"
-	"time"
-
-	"wcp/utils/host"
 )
 
 // runStop handles `wcp stop [server|client]`: it stops this machine's
@@ -33,31 +29,10 @@ func runStop(args []string) int {
 
 // Helpers
 
-// stopServer stops the wcp serve server holding this machine's data.
+// stopServer stops this machine's installed server, or one wcp serve
+// runs in a terminal.
 func stopServer() int {
-	dataDir, err := hostDataDir()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	_, info := host.DataDirInUse(dataDir)
-	pid := host.ServerPID(dataDir)
-	if pid == 0 {
-		printInfo("no wcp server is running on this machine")
-		return 0
-	}
-	terminate(pid)
-	for i := 0; i < 50 && host.ServerPID(dataDir) != 0; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
-	if host.ServerPID(dataDir) != 0 {
-		printError("the wcp server did not stop (" + info + ")")
-		return 1
-	}
-	os.Remove(filepath.Join(dataDir, "serve.pid"))
-	printInfo("stopped the wcp server (" + info + ") — it starts again when the " +
-		"machine restarts if installed, or with wcp serve")
-	return 0
+	return runServer("stop", nil)
 }
 
 // stopClient stops the hotkey daemon and keeps it stopped until the next

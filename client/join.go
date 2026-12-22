@@ -108,7 +108,7 @@ func runAdd(args []string) int {
 		printInfo("this machine is signed in as " + user)
 	}
 	if target.host == "" && !serverListening(host.TailnetIP(), port) {
-		printWarn("no server is answering yet — start it with wcp serve --install")
+		printWarn("no server is answering yet — start it with wcp setup server -d")
 	}
 	printJoinLine(line, life)
 	return 0

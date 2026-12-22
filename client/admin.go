@@ -204,7 +204,8 @@ func parseAdminTarget(args []string) ([]string, adminTarget, error) {
 	}
 	if target.container != "" || target.dataDir != "" {
 		if target.dataDir != "" {
-			target.system = !canWriteDir(target.dataDir)
+			// root writes anywhere, so its files go back to the folder's owner
+			target.system = !canWriteDir(target.dataDir) || os.Geteuid() == 0
 		}
 		return rest, target, target.check()
 	}

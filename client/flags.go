@@ -120,10 +120,22 @@ Commands: wcp <action> <kind> [args]; wcp <kind> <action> works too.
   uninstall                      remove wcp and the wcpc/wcpp/wcpv aliases
 
 On a server:
-  serve [--install|--uninstall] [--host <ip>] [--port N]
+  setup server [-d] [--host <ip>] [--port N]
                                  host a server on this machine's tailnet IP,
-                                 or on --host; --install starts it with the
-                                 machine (admin shell on Windows, sudo on macOS)
+                                 or on --host; -d starts it with the machine
+                                 (admin shell on Windows, sudo on macOS); as
+                                 root on Linux, the system server, with
+                                 --public-host for a Cloudflare Tunnel
+                                 (wcp setup server -h lists its options)
+  rm server [--purge-data]       stop it starting with the machine (the data
+                                 stays unless --purge-data)
+  get server                     the server installed here: what it runs,
+                                 its version, and whether it answers
+  start | stop | restart server  start, stop or restart it (says the sudo or
+                                 admin-shell command when it needs one)
+  update server [beta] [--force] move it to this wcp's version (beta: allow
+                                 a test build); it keeps its own copy, so
+                                 wcp update leaves it be
   add user <name> [--login]      create a user, print a join line
   list users                     the server's users
   admin users|reset|quota|retention|log   manage it

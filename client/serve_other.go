@@ -5,7 +5,7 @@ package main
 import "errors"
 
 var errNoServeAutostart = errors.New(
-	"autostart is not supported on this system — run wcp serve in a terminal",
+	"autostart is not supported on this system — run wcp setup server in a terminal",
 )
 
 func installServeAutostart(_ string, _ []string, _ string) error {
@@ -22,4 +22,26 @@ func restartServeAutostart() (bool, error) {
 
 func serveAutostartNote() string {
 	return ""
+}
+
+const serveRunner = ""
+
+func serveConfPath() (string, error) {
+	return "", errNoServeAutostart
+}
+
+func serveCopyPath() (string, error) {
+	return "", errNoServeAutostart
+}
+
+func oldServeServer(_ string) (serverInstall, bool) {
+	return serverInstall{}, false
+}
+
+func controlServe(_ string) error {
+	return errNoServeAutostart
+}
+
+func pointServe(_ string) (func(), error) {
+	return nil, errNoServeAutostart
 }

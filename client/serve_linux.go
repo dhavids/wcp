@@ -113,3 +113,76 @@ func serveAutostartNote() string {
 	return "it starts when you log in, not at boot, until an admin runs this " +
 		"once (" + why + "): sudo loginctl enable-linger " + user
 }
+
+// serveRunner is how wcp setup server -d starts the server here.
+const serveRunner = runnerUser
+
+// serveConfPath is where wcp setup server -d keeps its server.json.
+func serveConfPath() (string, error) {
+	dir, err := hostDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(dir), "server.json"), nil
+}
+
+// serveCopyPath is where wcp setup server -d keeps the server's own copy
+// of wcp.
+func serveCopyPath() (string, error) {
+	dir, err := hostDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(dir), "server", "wcp"), nil
+}
+
+// oldServeServer reads a wcp setup server -d from before server.json
+// from its systemd user unit.
+func oldServeServer(conf string) (serverInstall, bool) {
+	dir, err := systemdUserDir()
+	if err != nil {
+		return serverInstall{}, false
+	}
+	words := unitExecStart(filepath.Join(dir, serveUnitName))
+	if len(words) == 0 {
+		return serverInstall{}, false
+	}
+	s := serverInstall{Runner: runnerUser, conf: conf, old: true}
+	s.Exe, s.DataDir, s.Addr, s.Tailnet = readServeArgs(words)
+	return s, true
+}
+
+// controlServe starts, stops or restarts the systemd user unit.
+func controlServe(action string) error {
+	return systemctlUser(action, serveUnitName)
+}
+
+// pointServe makes the systemd user unit run target, and returns how to
+// undo it.
+func pointServe(target string) (func(), error) {
+	dir, err := systemdUserDir()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, serveUnitName)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	next, err := pointUnit(string(raw), target)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
+		return nil, err
+	}
+	undo := func() {
+		os.WriteFile(path, raw, 0o644)
+		systemctlUser("daemon-reload")
+	}
+	if err := systemctlUser("daemon-reload"); err != nil {
+		undo()
+		return nil, err
+	}
+	return undo, nil
+}

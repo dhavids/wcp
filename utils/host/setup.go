@@ -110,6 +110,10 @@ func promptMode(in io.Reader) (string, error) {
 	return strings.TrimSpace(strings.ToLower(scanner.Text())), nil
 }
 
+// ServerArgs are the words after the program that make it run as the
+// server, written into the systemd unit setup generates.
+var ServerArgs []string
+
 // setupScriptEnv is set by setup.sh, which starts the server and adds the
 // tunnel itself, so the steps to do that by hand would only mislead.
 const setupScriptEnv = "WCP_SETUP_SH"
@@ -126,7 +130,8 @@ func setupBareMetal(dataDir, addr string) int {
 		return 1
 	}
 
-	unit := renderSystemdUnit(execPath, dataDir, addr)
+	command := strings.Join(append([]string{execPath}, ServerArgs...), " ")
+	unit := renderSystemdUnit(command, dataDir, addr)
 	if err := os.WriteFile(setupUnitPath, []byte(unit), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

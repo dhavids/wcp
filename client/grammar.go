@@ -13,9 +13,10 @@ import (
 // run as wcpc and wcpp rather than through runWcp's own switch; they
 // can't be typed, so text never lands here.
 const (
-	routeWcpc  = "\x00wcpc"
-	routeWcpp  = "\x00wcpp"
-	routeDraft = "\x00draft"
+	routeWcpc   = "\x00wcpc"
+	routeWcpp   = "\x00wcpp"
+	routeDraft  = "\x00draft"
+	routeServer = "\x00server"
 )
 
 // kindNames maps each kind's spellings to the one route uses.
@@ -30,6 +31,7 @@ var kindNames = map[string]string{
 	"debug":  "debug",
 	"draft":  "draft",
 	"buffer": "buffer",
+	"server": "server",
 }
 
 // routeActions are the actions route handles itself; get, set and clear
@@ -37,6 +39,8 @@ var kindNames = map[string]string{
 var routeActions = map[string]bool{
 	"list": true, "rm": true, "keep": true, "open": true, "add": true,
 	"send": true, "get": true, "set": true, "clear": true, "drop": true,
+	"start": true, "stop": true, "restart": true, "update": true,
+	"setup": true,
 }
 
 // route returns the handler form of args, and the new form to suggest
@@ -132,6 +136,9 @@ func routeAction(action, kind string, rest []string) []string {
 		return with("debug")
 	case "clear debug":
 		return with("debug", "off")
+	case "get server", "start server", "stop server", "restart server",
+		"update server", "setup server", "rm server":
+		return with(routeServer, action)
 	}
 	switch action {
 	case "update":
@@ -202,8 +209,29 @@ func oldForm(args []string) string {
 		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
 			return join("add user", rest)
 		}
+	case "serve":
+		return serveForm(args[1:])
 	}
 	return ""
+}
+
+// serveForm names the wcp setup server or wcp rm server form of wcp serve
+// with args; "" for the form autostart runs, which nobody types.
+func serveForm(args []string) string {
+	words := []string{"wcp", "setup", "server"}
+	for _, arg := range args {
+		switch arg {
+		case "--background":
+			return ""
+		case "--uninstall":
+			return "wcp rm server"
+		case "--install":
+			words = append(words, "-d")
+		default:
+			words = append(words, arg)
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // flagForm names the new form of an action wcp still takes as a flag,
@@ -255,15 +283,16 @@ func maxCommandLen() int {
 	for word := range commandWords {
 		longest = max(longest, len(word))
 	}
-	action, kind := 0, 0
+	action, kind, target := 0, 0, 0
 	for word := range routeActions {
 		action = max(action, len(word))
 	}
 	for word := range kindNames {
 		kind = max(kind, len(word))
 	}
+	// get, set and clear are the verbs verbTargets go with
 	for word := range verbTargets {
-		kind = max(kind, len(word))
+		target = max(target, len(word))
 	}
-	return max(longest, action+1+kind)
+	return max(longest, action+1+kind, len("clear")+1+target)
 }

@@ -50,7 +50,7 @@ One machine runs the server; every device (including that one) runs
 The quickest start, on a machine that's on your tailnet:
 
 ```
-wcp serve --install          # start the server now, and whenever this machine starts
+wcp setup server -d          # start the server now, and whenever this machine starts
 wcp add user alice --login   # create user alice, sign this machine in as alice, print a join line
 ```
 
@@ -98,12 +98,13 @@ anyone's key, so a line from `wcp admin reset` comes without one:
 
 ### Running the server
 
-`wcp serve` options:
+`wcp setup server` options:
 
 - no options: run in this terminal (Ctrl+C stops it)
-- `--install`: start it now in the background, and again whenever the
-  machine starts, before anyone logs in. It runs as you, and keeps its
-  data in your own folder. `--uninstall` stops it and removes that.
+- `-d` (or `--daemon`): start it now in the background, and again
+  whenever the machine starts, before anyone logs in. It runs as you,
+  and keeps its data in your own folder. `wcp rm server` stops it and
+  removes that.
 - `--port N`: listen on another port (default 8081)
 - `--host <ip>`: listen on this address instead of the Tailscale IP,
   e.g. a LAN address. Outside the tailnet the traffic is plain http, so
@@ -111,11 +112,11 @@ anyone's key, so a line from `wcp admin reset` comes without one:
 
 Starting with the machine needs admin rights once, when you install:
 
-- **Windows:** run `wcp serve --install` (and `--uninstall`) in an
+- **Windows:** run `wcp setup server -d` (and `wcp rm server`) in an
   administrator shell. It adds a start-up task; no password is stored.
-- **macOS:** `sudo "$(command -v wcp)" serve --install` (likewise for
-  `--uninstall`). It adds a launchd daemon that runs as you.
-- **Linux:** run `wcp serve --install` as yourself, logged in directly
+- **macOS:** `sudo "$(command -v wcp)" setup server -d` (likewise for
+  `rm server`). It adds a launchd daemon that runs as you.
+- **Linux:** run `wcp setup server -d` as yourself, logged in directly
   (SSH or the desktop, not `su`). Most systems let it start at boot
   with no admin step. Minimal servers without polkit need an admin once:
   wcp says so and prints the command (`sudo loginctl enable-linger
@@ -168,22 +169,32 @@ wcp admin log -f                 # watch the request log
 
 `wcp add` and `wcp admin` find the server by themselves: a Docker
 container named `wcp`, then a system install in `/var/lib/wcp` (run
-them with sudo), then the `wcp serve` data. `--docker <name>` or
+them with sudo), then your own server's data. `--docker <name>` or
 `--data-dir <dir>` pick one; `--host <url>` sets the address that goes
 into join lines.
 
-### Stopping
+### Running and updating the server
 
 ```
-wcp stop server     # stop this machine's server
-wcp stop client     # stop the hotkey daemon
-wcp stop            # both
+wcp get server      # what this machine's server runs, its version, and
+                    # whether it answers
+wcp stop server     # stop it (wcp stop client: the hotkey daemon; wcp stop: both)
+wcp start server    # start it again
+wcp restart server
+wcp update server   # move it to this wcp's version (beta: a test build)
 ```
 
-Neither is uninstalled: the server starts again when the machine
-restarts or with `wcp serve`, the hotkey daemon at your next login or
-when a hotkey is turned on. `wcp serve --uninstall` stops the server
-starting with the machine.
+The server keeps its own copy of wcp, so `wcp update` changes only the
+wcp you use: `wcp update server` (or `wcp update server beta`) then moves
+the server on, and puts the old version back if the new one doesn't
+answer. These work for your own server and for the system one (see
+[A public server](#a-public-server)). When one needs admin rights (the
+system server, and on macOS and Windows), wcp stops and prints the
+command to run with sudo or in an administrator shell.
+
+A stopped server starts again when the machine restarts. `wcp rm server`
+stops it starting with the machine; its data stays unless you add
+`--purge-data`.
 
 If a device can't get through, wcp says whether no server is running at
 that address or the machine can't be reached at all.
@@ -234,10 +245,14 @@ curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/setup.sh |
   sudo bash -s -- --mode bare --public-host wcp.example.com
 ```
 
-For Docker, use `--mode docker` instead. Setup keeps its files in
-`/opt/wcp`; run the same line again to change its options. If the
-machine already runs a server from `wcp serve`, setup offers to move its
-users and files into the new one, so nobody has to sign up again.
+For Docker, use `--mode docker` instead. setup.sh fetches wcp into
+`/opt/wcp/bin` and hands over to it; with wcp already installed, the
+same setup is `sudo "$(command -v wcp)" setup server -d --mode bare
+--public-host wcp.example.com` (`wcp setup server -h` lists the
+options). Setup keeps its files in `/opt/wcp`; run the same line again
+to change its options. If the machine already runs your own server
+(`wcp setup server -d` without sudo), setup offers to move its users and
+files into the new one, so nobody has to sign up again.
 
 The first time, setup prints a Cloudflare link: open it in any browser,
 sign in, pick your domain and authorize. Setup then creates the tunnel
@@ -289,10 +304,10 @@ Networks → Tunnels, then pass `--cloudflare-token -` to setup and paste
 its token. Give the tunnel the public hostname in the dashboard, with
 the service `http://127.0.0.1:8081`.
 
-**Removing it:** `sudo bash /opt/wcp/teardown.sh --mode bare` (or
-`docker`) stops the server and the tunnel; it prints how to delete the tunnel and
-DNS record from your Cloudflare account. Data stays unless you add
-`--purge-data`.
+**Removing it:** `sudo "$(command -v wcp)" rm server` stops the server
+and the tunnel, and prints how to delete the tunnel and DNS record from
+your Cloudflare account (`sudo bash /opt/wcp/teardown.sh` does the same).
+Data stays unless you add `--purge-data`.
 
 ## Common Commands
 

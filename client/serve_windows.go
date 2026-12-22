@@ -196,3 +196,95 @@ func stopServe(dataDir string) {
 	}
 	os.Remove(pidPath)
 }
+
+// serveRunner is how wcp setup server -d starts the server here.
+const serveRunner = runnerTask
+
+// serveConfPath is where wcp setup server -d keeps its server.json.
+func serveConfPath() (string, error) {
+	dir := os.Getenv("ProgramData")
+	if dir == "" {
+		return "", errors.New("ProgramData is not set")
+	}
+	return filepath.Join(dir, "wcp", "server.json"), nil
+}
+
+// serveCopyPath is where wcp setup server -d keeps the server's own copy
+// of wcp.
+func serveCopyPath() (string, error) {
+	dir := os.Getenv("ProgramFiles")
+	if dir == "" {
+		return "", errors.New("ProgramFiles is not set")
+	}
+	return filepath.Join(dir, "wcp", "server", "wcp.exe"), nil
+}
+
+// oldServeServer reads a wcp setup server -d from before server.json
+// from its start-up task.
+func oldServeServer(conf string) (serverInstall, bool) {
+	exe, args := taskAction()
+	if exe == "" {
+		return serverInstall{}, false
+	}
+	s := serverInstall{Runner: runnerTask, conf: conf, old: true}
+	s.Exe, s.DataDir, s.Addr, s.Tailnet = readServeArgs(
+		append([]string{exe}, splitWords(args)...))
+	return s, true
+}
+
+// taskAction returns the program and arguments the start-up task runs;
+// "" when there is no task.
+func taskAction() (exe, args string) {
+	script := "$t = Get-ScheduledTask -TaskName " + psQuote(serveTaskName) +
+		" -ErrorAction SilentlyContinue; if ($t) { $t.Actions[0].Execute; " +
+		"$t.Actions[0].Arguments }"
+	out, err := exec.Command("powershell", "-NoProfile", "-Command", script).Output()
+	if err != nil {
+		return "", ""
+	}
+	lines := strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)
+	exe = strings.TrimSpace(lines[0])
+	if len(lines) == 2 {
+		args = strings.TrimSpace(lines[1])
+	}
+	return exe, args
+}
+
+// controlServe starts, stops or restarts the start-up task's server.
+func controlServe(action string) error {
+	if action != "start" {
+		if pid := taskServerPID(); pid != 0 {
+			terminate(pid)
+			for i := 0; i < 50 && processAlive(pid); i++ {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if action == "stop" {
+			return nil
+		}
+	}
+	return powershell("Start-ScheduledTask -TaskName " + psQuote(serveTaskName))
+}
+
+// pointServe makes the start-up task run target, and returns how to undo
+// it.
+func pointServe(target string) (func(), error) {
+	exe, args := taskAction()
+	if exe == "" {
+		return nil, errors.New("there is no start-up task")
+	}
+	point := func(program string) error {
+		return powershell(fmt.Sprintf("$a = New-ScheduledTaskAction -Execute %s "+
+			"-Argument %s; Set-ScheduledTask -TaskName %s -Action $a | Out-Null",
+			psQuote(program), psQuote(args), psQuote(serveTaskName)))
+	}
+	if err := point(target); err != nil {
+		return nil, err
+	}
+	return func() { point(exe) }, nil
+}
+
+// isAdmin reports whether wcp runs in an administrator shell.
+func isAdmin() bool {
+	return windows.GetCurrentProcessToken().IsElevated()
+}

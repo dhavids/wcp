@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 
 	"wcp/utils/backend"
 	"wcp/utils/clipboard"
+	"wcp/utils/host"
 	"wcp/utils/rtlog"
 )
 
@@ -31,10 +33,16 @@ var commandWords = map[string]bool{
 	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
 	"post": true, "inbox": true, "request": true, "debug": true, "log": true,
 	"list": true, "keep": true, "open": true, "send": true, "drop": true,
-	"update": true, "uninstall": true,
+	"update": true, "uninstall": true, "start": true, "restart": true,
+	"setup": true,
 }
 
 func main() {
+	// The server's own copy of wcp runs it as wcp --server <its flags>
+	if len(os.Args) > 1 && os.Args[1] == "--server" {
+		host.ServerArgs = []string{"--server"}
+		os.Exit(host.Run(os.Args[2:], version))
+	}
 	rc := dispatch(os.Args)
 	tellNewInbox()
 	os.Exit(rc)
@@ -97,6 +105,10 @@ func runWcp(args []string) int {
 		case routeDraft:
 			full := len(args) > 1 && args[1] == "--full"
 			return showBuffer(full)
+		case routeServer:
+			return rtlog.Track(entryPoint(), args[1]+" server", args, func() int {
+				return runServer(args[1], args[2:])
+			})
 		case "serve":
 			return runServe(args[1:])
 		case "add":
@@ -351,6 +363,11 @@ func doUpload(f *Flags) int {
 		if looksLikeFileName(joined) {
 			printWarn(fmt.Sprintf("no file named %q here — uploading it as text", joined))
 		}
+		if name := cutLinkParam(joined); name != "" {
+			printWarn("the link ends in " + name + "= with nothing after it — if it " +
+				"went on after an &, the shell cut it there and ran the rest " +
+				"on its own; put the whole link in quotes")
+		}
 		emitted, exitCode := uploadText(f, joined, "")
 		if exitCode == 0 {
 			printInfo(emitted)
@@ -375,6 +392,20 @@ func notTextReason(text string) string {
 			text, minArgTextLen)
 	}
 	return ""
+}
+
+// cutLinkParam names the last query parameter of text when text is one
+// web link that ends in that parameter with no value, as a link typed
+// unquoted does when the shell cuts it at an &; "" otherwise.
+func cutLinkParam(text string) string {
+	link, err := url.Parse(text)
+	if err != nil || strings.ContainsAny(text, " \n") ||
+		(link.Scheme != "http" && link.Scheme != "https") ||
+		!strings.HasSuffix(link.RawQuery, "=") {
+		return ""
+	}
+	params := strings.Split(strings.TrimSuffix(link.RawQuery, "="), "&")
+	return params[len(params)-1]
 }
 
 // looksLikeFileName reports whether text is one line ending in an

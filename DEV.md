@@ -56,10 +56,16 @@ sudo bash setup.sh --mode bare --network tailscale
 sudo bash setup.sh --mode docker --public-host wcp.example.com
 ```
 
-`--only`/`--skip`/`--start` (step names: `install-req`, `generate`)
-resume a run that failed partway through. Calling `./wcp-server --setup`
-directly still works exactly as before for anyone who'd rather skip
-the dependency step and do it by hand — see `server --help`'s
+setup.sh only fetches wcp into `bin/` and runs `bin/wcp setup server -d`
+with the same options; with wcp installed, `sudo "$(command -v wcp)"
+setup server -d --mode bare ...` does the same, copying itself to
+`/opt/wcp/bin/wcp` (unless that copy is newer). Its steps are
+`install-req`, `copy` (setup.sh's `fetch-server`), `generate`, `up`,
+`adopt`, `serve`, `tunnel`, `routes`, `verify` (`--list-steps`), and
+`--only`/`--skip`/`--start` resume a run that failed partway through.
+install-req runs `utils/sh/install-req.sh`, built into wcp. Calling
+`bin/wcp --server --setup` directly still writes the files alone for
+anyone who'd rather do the rest by hand — see `server --help`'s
 `--setup` section below for every flag that reaches it either way.
 
 - **Bare metal** writes a systemd unit pointing at the already-
@@ -76,10 +82,11 @@ the dependency step and do it by hand — see `server --help`'s
   docker compose up -d --build
   ```
 
-To reverse this (stop the service, remove a leftover `swcp` from older
-installs), `sudo bash
-teardown.sh --mode bare|docker`. `--purge-data` additionally deletes
-every user's data (irreversible); `--remove-user --user <name>`
+To reverse this, `sudo "$(command -v wcp)" rm server` stops and removes
+the service or container, the Tailscale Serve port and the cloudflared
+setup wrote (and a leftover `swcp` from older installs); `sudo bash
+teardown.sh` runs it too. `--purge-data` additionally deletes every
+user's data (irreversible); teardown.sh's `--remove-user --user <name>`
 additionally deletes the admin account `setup-ssh.sh` created.
 
 ## 3. Provision users and server-wide config
@@ -88,7 +95,7 @@ Once the server's running, install the `wcp` client on the same
 machine and use `wcp add` / `wcp admin`. They find the install by
 themselves — a running Docker container named `wcp`, then
 `/var/lib/wcp` (a bare install, which needs sudo), then the
-`wcp serve` data folder — or take `--docker <name>` / `--data-dir
+personal server's data folder — or take `--docker <name>` / `--data-dir
 <dir>`. `--host` gives the address devices use, which goes into the
 join line:
 
@@ -181,9 +188,11 @@ default; one command promotes `dev` into `main`, pushes both, then tags
 - The first image push creates the ghcr package; check under the
   repo's Packages that it is public, or `docker compose pull` needs a
   login.
-- `setup.sh`'s `fetch-server` step downloads the release's
-  `wcp-server` when no binary is present, and Docker mode then pulls
-  the matching image (`--build` builds from source instead).
+- `setup.sh` downloads the release's `wcp` into `bin/` and runs its
+  `setup server -d`; the service runs it as `wcp --server` (the separate
+  `wcp-server` assets stay published for older setup.sh copies), and
+  Docker mode then pulls the matching image (`--build` builds from
+  source instead).
 - `--only`/`--skip` (comma-separated step names: `check`, `test`,
   `docs`, `promote`, `push`, `release`) resume a run that failed
   partway through instead of replaying everything.
@@ -195,11 +204,29 @@ update script needed. `wcp uninstall` reverses `install.sh`/
 from wherever they're installed. Also no separate script — unlike
 installing, nothing here needs network access.
 
-After swapping the binary, `wcp update` restarts what still runs the old
-one: the hotkey daemon, and the server `wcp serve --install` set up
-(the systemd user unit; the Windows startup task, after checking this
-account may start it so the server is never left down; on macOS it
-prints the `sudo launchctl kickstart` command unless run as root).
+After swapping the binary, `wcp update` restarts the hotkey daemon. A
+server keeps its own copy of wcp and is left running: `wcp update server
+[beta]` moves it on, by stopping it, copying this wcp in, pointing its
+unit, LaunchDaemon or start-up task at the copy, starting it, and putting
+the copy before back if it answered before and stops answering. It
+refuses a dev build, a beta without `beta`, or an older version unless
+`--force`. Each install records how it runs in a `server.json`:
+
+| Installed by | server.json | Its copy of wcp |
+|---|---|---|
+| `sudo wcp setup server -d` / setup.sh | `/etc/wcp/server.json` | `/opt/wcp/bin/wcp` |
+| `wcp setup server -d`, Linux | `~/.local/share/wcp/server.json` | `~/.local/share/wcp/server/wcp` |
+| `wcp setup server -d`, macOS | `/Library/Application Support/wcp/server.json` | `…/wcp/server/wcp` |
+| `wcp setup server -d`, Windows | `%ProgramData%\wcp\server.json` | `%ProgramFiles%\wcp\server\wcp.exe` |
+
+An install from before `server.json` is read from its unit, LaunchDaemon
+or task, and its first `wcp update server` moves it over (a setup.sh
+unit's `wcp-server` becomes `wcp --server`). Until then `wcp update`
+still restarts a personal server that runs the installed wcp itself.
+`wcp get|start|stop|restart|rm server` act on the system server under
+sudo or when it is the only one, else on the personal one, and print
+the sudo or admin-shell command when they need rights this shell lacks.
+`wcp serve [--install|--uninstall]` still works, and names its new form.
 
 To test an update before publishing a release, serve a folder holding
 `tag` (the version to offer), `checksums.txt` (`sha256sum` output) and
@@ -286,7 +313,7 @@ curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up                            # copy the link straight from this terminal
 tailscale ip -4                              # note this — VM 2/3 target it
 
-# setup.sh fetches the release wcp-server; or: go build -o wcp-server ./server
+# setup.sh fetches the release wcp into bin/; or: go build -o bin/wcp ./client
 sudo bash setup.sh --mode bare --network tailscale
 sudo cp ./wcp-server.service /etc/systemd/system/
 sudo systemctl daemon-reload

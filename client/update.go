@@ -78,7 +78,8 @@ func installedWcp(self string) (string, error) {
 }
 
 // restartAfterUpdate restarts what still runs the old binary: the hotkey
-// daemon and this machine's installed server.
+// daemon, and a server installed before servers kept their own copy.
+// A server with its own copy keeps running it, and is named.
 func restartAfterUpdate(exePath string) {
 	if daemonRunning() {
 		stopRunningDaemon()
@@ -89,14 +90,31 @@ func restartAfterUpdate(exePath string) {
 			printInfo("restarted the hotkey daemon")
 		}
 	}
+	s, ok := pickServer()
+	if !ok || s.Runner == runnerSystemd || s.Runner == runnerDocker {
+		if ok {
+			printInfo(serverCopyNote)
+		}
+		return
+	}
+	if real, err := filepath.EvalSymlinks(s.Exe); err != nil || real != exePath {
+		printInfo(serverCopyNote)
+		return
+	}
 	restarted, err := restartServeAutostart()
 	switch {
 	case err != nil:
 		printWarn("the server still runs the old version: " + err.Error())
 	case restarted:
-		printInfo("restarted the wcp server")
+		printInfo("restarted the wcp server — wcp update server gives it its " +
+			"own copy, so updating wcp leaves it be")
 	}
 }
+
+// serverCopyNote tells someone who updated wcp how to move a server that
+// keeps its own copy.
+const serverCopyNote = "the server keeps its own copy — wcp update server " +
+	"moves it to the new wcp (wcp update server beta for a test build)"
 
 // Helpers
 

@@ -16,70 +16,130 @@ import (
 	"wcp/utils/host"
 )
 
-// defaultServePort is the port `wcp serve` listens on.
+// defaultServePort is the port `wcp setup server` listens on.
 const defaultServePort = 8081
 
-// runServe handles `wcp serve`: it runs the wcp-host server on this
-// machine's Tailscale IP. With no options it runs in this terminal;
-// --install also starts it now and at every login, --uninstall stops
-// that.
+// serveOptions are wcp setup server's options. The setup ones make a
+// system setup, run as root on Linux.
+type serveOptions struct {
+	daemon, uninstall, background bool
+	listenHost, dataDir           string
+	port                          int
+	portSet                       bool
+	setup                         setupOptions
+}
+
+// runServe handles `wcp setup server` (and the older `wcp serve`): it
+// runs the server in this terminal, on this machine's Tailscale IP.
+// -d also starts it now and with the machine: for this user, or as the
+// system server when run as root on Linux or given setup's options.
 func runServe(args []string) int {
-	port, listenHost, dataDir := defaultServePort, "", ""
-	install, uninstall, background := false, false, false
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--data-dir":
-			if i+1 >= len(args) {
-				printError("--data-dir needs a folder")
-				return 2
-			}
-			i++
-			dataDir = args[i]
-		case "--host":
-			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
-				printError("--host needs an address to listen on, e.g. 192.168.1.5")
-				return 2
-			}
-			i++
-			listenHost = args[i]
-		case "--port":
-			if i+1 >= len(args) {
-				printError("--port needs a value")
-				return 2
-			}
-			i++
-			n, err := strconv.Atoi(args[i])
-			if err != nil || n < 1 || n > 65535 {
-				printError("--port takes a number from 1 to 65535")
-				return 2
-			}
-			port = n
-		case "--install":
-			install = true
-		case "--uninstall":
-			uninstall = true
-		case "--background":
-			background = true
-		default:
-			printError("wcp serve: unknown option " + args[i])
+	opts, code := parseServeArgs(args)
+	if code >= 0 {
+		return code
+	}
+	if opts.uninstall {
+		return runServer("rm", nil)
+	}
+	if opts.setup.listSteps {
+		printSetupSteps()
+		return 0
+	}
+	system := opts.setup.given ||
+		(opts.daemon && runtime.GOOS == "linux" && isAdmin())
+	if system {
+		if runtime.GOOS != "linux" {
+			printError("--mode, --public-host and setup's other options work on " +
+				"Linux only")
 			return 2
 		}
+		if err := opts.setup.check(); err != nil {
+			printError(err.Error())
+			return 2
+		}
+		if !isAdmin() {
+			printNeedAdmin(strings.Join(append([]string{"setup", "server"}, args...),
+				" "))
+			return 1
+		}
+		return setupSystem(opts)
 	}
 
-	var err error
+	dataDir := opts.dataDir
 	if dataDir == "" {
+		var err error
 		if dataDir, err = hostDataDir(); err != nil {
 			printError(err.Error())
 			return 1
 		}
 	}
-	switch {
-	case install:
-		return installServe(dataDir, listenHost, port)
-	case uninstall:
-		return uninstallServe(dataDir)
+	if opts.daemon {
+		return installServe(dataDir, opts.listenHost, opts.port)
 	}
+	return serveHere(dataDir, opts.listenHost, opts.port, opts.background)
+}
 
+// Helpers
+
+// parseServeArgs reads wcp setup server's options; code is -1 when it
+// should go on, else the exit code to stop with.
+func parseServeArgs(args []string) (opts serveOptions, code int) {
+	opts.port = defaultServePort
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		value := func() (string, bool) {
+			next := ""
+			if i+1 < len(args) {
+				next = args[i+1]
+			}
+			// - alone is a value: --cloudflare-token - asks for the token
+			if next == "" || (strings.HasPrefix(next, "-") && next != "-") {
+				printError(arg + " needs a value")
+				return "", false
+			}
+			i++
+			return args[i], true
+		}
+		var ok bool
+		switch arg {
+		case "-h", "--help":
+			printSetupHelp()
+			return opts, 0
+		case "-d", "--daemon", "--install":
+			opts.daemon, ok = true, true
+		case "--uninstall":
+			opts.uninstall, ok = true, true
+		case "--background":
+			opts.background, ok = true, true
+		case "--data-dir":
+			opts.dataDir, ok = value()
+		case "--host":
+			opts.listenHost, ok = value()
+		case "--port":
+			var port string
+			if port, ok = value(); ok {
+				n, err := strconv.Atoi(port)
+				if err != nil || n < 1 || n > 65535 {
+					printError("--port takes a number from 1 to 65535")
+					return opts, 2
+				}
+				opts.port, opts.portSet = n, true
+			}
+		default:
+			if !opts.setup.parse(arg, value, &ok) {
+				printError("wcp setup server: unknown option " + arg)
+				return opts, 2
+			}
+		}
+		if !ok {
+			return opts, 2
+		}
+	}
+	return opts, -1
+}
+
+// serveHere runs the server in this terminal until Ctrl+C or wcp stop.
+func serveHere(dataDir, listenHost string, port int, background bool) int {
 	// wcp stop and Ctrl+C end the server with a clean exit, so autostart
 	// does not restart it
 	stop := make(chan os.Signal, 1)
@@ -90,12 +150,12 @@ func runServe(args []string) int {
 		os.Exit(0)
 	}()
 
-	where := fmt.Sprintf("wcp serve on port %d", port)
+	where := fmt.Sprintf("wcp server on port %d", port)
 	if listenHost != "" {
-		where = "wcp serve on " + net.JoinHostPort(listenHost, strconv.Itoa(port))
+		where = "wcp server on " + net.JoinHostPort(listenHost, strconv.Itoa(port))
 		warnPlainHost(listenHost)
 	}
-	err = host.LockDataDir(dataDir, where)
+	err := host.LockDataDir(dataDir, where)
 	if err == nil && background {
 		err = detachConsole(dataDir)
 	}
@@ -111,23 +171,36 @@ func runServe(args []string) int {
 	printError(err.Error())
 	taken := errors.Is(err, host.ErrServerRunning) || errors.Is(err, host.ErrPortInUse)
 	if errors.Is(err, host.ErrServerRunning) {
-		printInfo("if it is the one started at login, wcp serve --uninstall stops it")
+		printInfo("if it is the one started with the machine, wcp rm server stops it")
 	}
-	// A clean exit stops autostart from restarting it; wcp serve tries again
+	// A clean exit stops autostart from restarting it; it tries again
 	if taken && background {
 		return 0
 	}
 	return 1
 }
 
-// Helpers
-
 // installServe sets the server to start when this machine starts, and
 // starts it now.
 func installServe(dataDir, listenHost string, port int) int {
-	exe, err := resolvedExecutable()
+	if runtime.GOOS != "linux" && !isAdmin() {
+		printNeedAdmin("setup server -d")
+		return 1
+	}
+	self, err := resolvedExecutable()
 	if err != nil {
 		printError(err.Error())
+		return 1
+	}
+	exe, err := serveCopyPath()
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(exe), 0o755)
+	}
+	if err == nil && exe != self {
+		err = copyExecutable(self, exe)
+	}
+	if err != nil {
+		printError("could not copy wcp for the server: " + err.Error())
 		return 1
 	}
 	args := []string{"serve", "--background"}
@@ -144,6 +217,17 @@ func installServe(dataDir, listenHost string, port int) int {
 		printError("could not set up autostart: " + err.Error())
 		return 1
 	}
+	conf, err := serveConfPath()
+	if err == nil {
+		err = serverInstall{
+			Runner: serveRunner, Exe: exe, DataDir: dataDir,
+			Addr:    net.JoinHostPort(listenHost, strconv.Itoa(port)),
+			Tailnet: listenHost == "", conf: conf,
+		}.save()
+	}
+	if err != nil {
+		printWarn("could not write the server's config: " + err.Error())
+	}
 
 	// A note means it can't start at boot yet; the note says why
 	note := serveAutostartNote()
@@ -152,10 +236,10 @@ func installServe(dataDir, listenHost string, port int) int {
 		when = "is installed"
 	}
 	if inUse {
-		printInfo("wcp serve " + when + "; not started now, since another " +
+		printInfo("the wcp server " + when + "; not started now, since another " +
 			"server already runs on this data (" + other + ")")
 	} else {
-		printInfo("wcp serve " + when + ", and is running")
+		printInfo("the wcp server " + when + ", and is running")
 	}
 	printInfo("data: " + dataDir)
 	switch ip := host.TailnetIP(); {
@@ -174,14 +258,30 @@ func installServe(dataDir, listenHost string, port int) int {
 }
 
 // uninstallServe stops the server and removes its autostart; the data
-// directory is kept.
-func uninstallServe(dataDir string) int {
+// folder is kept unless purge.
+func uninstallServe(dataDir string, purge bool) int {
 	if err := removeServeAutostart(dataDir); err != nil {
 		printError("could not remove autostart: " + err.Error())
 		return 1
 	}
-	printInfo("wcp serve stopped and no longer starts by itself")
-	printInfo("data kept in " + dataDir)
+	if conf, err := serveConfPath(); err == nil {
+		os.Remove(conf)
+	}
+	if exe, err := serveCopyPath(); err == nil {
+		os.Remove(exe)
+		os.Remove(exe + ".prev")
+		os.Remove(filepath.Dir(exe))
+	}
+	printInfo("the wcp server stopped and no longer starts by itself")
+	if purge {
+		if err := os.RemoveAll(dataDir); err != nil {
+			printError("could not delete " + dataDir + ": " + err.Error())
+			return 1
+		}
+		printInfo("deleted " + dataDir)
+		return 0
+	}
+	printInfo("data kept in " + dataDir + " (wcp rm server --purge-data deletes it)")
 	return 0
 }
 
@@ -197,7 +297,7 @@ func warnPlainHost(listenHost string) {
 		"unencrypted (file contents stay encrypted)")
 }
 
-// hostDataDir returns where `wcp serve` keeps uploads and indexes: a
+// hostDataDir returns where a personal server keeps uploads and indexes: a
 // per-user folder, so no admin rights are needed.
 func hostDataDir() (string, error) {
 	switch runtime.GOOS {
