@@ -165,7 +165,10 @@ button.link {
   background: none;
   color: var(--accent);
   font-weight: 400;
+  transition: color 0.15s;
 }
+
+button.link.busy { color: var(--muted); cursor: progress; }
 
 button.small { padding: 0.3rem 0.75rem; font-size: 0.9rem; }
 

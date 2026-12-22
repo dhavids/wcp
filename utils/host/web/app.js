@@ -388,6 +388,17 @@
     }
   }
 
+  // refreshClicked dims the Refresh link while the lists reload, for at
+  // least half a second, so a quick reload still shows it happened
+  async function refreshClicked() {
+    const button = $("refresh");
+    if (button.classList.contains("busy")) return;
+    button.classList.add("busy");
+    const shown = new Promise((resolve) => setTimeout(resolve, 500));
+    await Promise.all([refresh(), shown]);
+    button.classList.remove("busy");
+  }
+
   // The inbox: what others posted or sent through an upload link,
   // sealed to the user's inbox key, whose private half the server keeps
   // sealed with the user's key
@@ -1028,7 +1039,7 @@
     $("upload-file").onchange = showBundle;
     $("ask-form").onsubmit = makeUploadLink;
     $("viewer-close").onclick = closeViewer;
-    $("refresh").onclick = refresh;
+    $("refresh").onclick = refreshClicked;
     $("lock").onclick = () => location.reload();
     $("upload-text").oninput = fitUploadText;
     $("upload-form").onreset = () => setTimeout(fitUploadText);
