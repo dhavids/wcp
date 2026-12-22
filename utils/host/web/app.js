@@ -1298,7 +1298,8 @@
       const shown = el("code", { textContent: url });
       const copy = offerCopy(url, "link");
       $("ask-status").replaceChildren("Works once, until " +
-        shortDate(new Date(link.expires)) + ": ", shown, " ", copy);
+        shortDate(new Date(link.expires)) + ":",
+        el("span", { className: "made-link" }, [shown, copy]));
       $("ask-form").querySelector("input").value = "";
     } catch (err) {
       fail("ask-error", err.message);

@@ -222,8 +222,24 @@ td.actions { width: 13rem; white-space: nowrap; }
 td.file .from { color: var(--muted); font-size: 0.9rem; }
 .new { color: var(--accent); font-size: 0.8rem; font-weight: 600; }
 /* The link made for someone to send a file stands out from its hint */
-#ask-status code { word-break: break-all; color: var(--accent); font-weight: 600; }
-#ask-status button.link { margin-left: 0.5rem; }
+/* The made link sits on its own line with Copy beside it; a long link
+   wraps inside its chip and never pushes Copy below */
+#ask-status .made-link {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+#ask-status code {
+  min-width: 0;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  background: var(--line);
+  color: var(--fg);
+  font-weight: 600;
+  word-break: break-all;
+}
+#ask-status button.link { flex: none; }
 td.empty { color: var(--muted); font-size: 0.9rem; text-align: left; }
 td.actions button + button { margin-left: 0.35rem; }
 tbody tr:not(.viewer-row, .more-row):hover td { background: var(--panel); }
