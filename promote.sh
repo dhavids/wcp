@@ -20,6 +20,11 @@ set -euo pipefail
 readonly DEV_BRANCH="dev"
 readonly MAIN_BRANCH="main"
 readonly REMOTE="origin"
+# Dev's README and scripts link to dev's own files; main's link to main's
+readonly DEV_LINK="raw.githubusercontent.com/dhavids/wcp/dev/"
+readonly MAIN_LINK="raw.githubusercontent.com/dhavids/wcp/main/"
+readonly DEV_TARBALL="dhavids/wcp/archive/refs/heads/dev.tar.gz"
+readonly MAIN_TARBALL="dhavids/wcp/archive/refs/heads/main.tar.gz"
 
 apply=0
 reapply=0
@@ -92,12 +97,16 @@ reapply_base() {
     git rev-parse -q --verify "$oldest^1" || true
 }
 
-# filtered_tree prints the tree id of dev's export-filtered contents.
+# filtered_tree prints the tree id of dev's export-filtered contents, with
+# links to dev's raw files and tarball pointed at main's.
 filtered_tree() {
     local work git_dir
     work="$(mktemp -d)"
     git_dir="$(git rev-parse --absolute-git-dir)"
     git archive --format=tar "$dev_commit" | tar -x -C "$work"
+    grep -rlIZ -e "$DEV_LINK" -e "$DEV_TARBALL" "$work" |
+        xargs -0 -r sed -i -e "s#$DEV_LINK#$MAIN_LINK#g" \
+            -e "s#$DEV_TARBALL#$MAIN_TARBALL#g"
     (cd "$work" && GIT_DIR="$git_dir" GIT_WORK_TREE="$work" \
         GIT_INDEX_FILE="$work.index" git add -A -f . &&
         GIT_DIR="$git_dir" GIT_INDEX_FILE="$work.index" git write-tree)

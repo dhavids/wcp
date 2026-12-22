@@ -288,7 +288,7 @@ sudo cp ./wcp-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now wcp-server
 
-curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh | bash
 sudo "$(command -v wcp)" add alice --host http://<vm1-ts-ip>:8081
 wcp join <the line it printed>
 echo hello | wcp -p
@@ -299,8 +299,8 @@ wcp <code>
 target, platform-appropriate install script:
 
 ```
-irm https://raw.githubusercontent.com/dhavids/wcp/main/install.ps1 | iex    # Windows
-curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash  # Ubuntu 22.04
+irm https://raw.githubusercontent.com/dhavids/wcp/dev/install.ps1 | iex    # Windows
+curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh | bash  # Ubuntu 22.04
 
 wcp join <a line from wcp invite on VM 1>
 echo hello | wcp -p

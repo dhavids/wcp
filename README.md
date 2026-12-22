@@ -13,13 +13,13 @@ can reach.
 Linux/macOS:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh | bash
 ```
 
 Windows (PowerShell):
 
 ```
-irm https://raw.githubusercontent.com/dhavids/wcp/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/dhavids/wcp/dev/install.ps1 | iex
 ```
 
 Either one fetches the latest release, verifies its checksum, and
@@ -225,10 +225,12 @@ hand.
 Docker (if the machine already runs containers):
 
 ```
-git clone https://github.com/dhavids/wcp.git && cd wcp
-sudo bash setup.sh --mode bare --public-host wcp.example.com
-# or: sudo bash setup.sh --mode docker --public-host wcp.example.com
+curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/setup.sh |
+  sudo bash -s -- --mode bare --public-host wcp.example.com
 ```
+
+For Docker, use `--mode docker` instead. Setup keeps its files in
+`/opt/wcp`; run the same line again to change its options.
 
 The first time, setup prints a Cloudflare link: open it in any browser,
 sign in, pick your domain and authorize. Setup then creates the tunnel
@@ -236,15 +238,15 @@ and the DNS record, starts the server, and checks that
 `https://wcp.example.com` answers. If the name already points somewhere
 else, setup says so; rerun with `--overwrite-dns` to move it.
 
-On a fresh VPS where you only have root, `sudo bash setup-ssh.sh --help`
-shows how to create that sudo user first; its `--harden` also turns on
+On a fresh VPS where you only have root, create that sudo user first
+with `setup-ssh.sh` (run it the same way, `--help` lists its options); its `--harden` also turns on
 a firewall, fail2ban and key-only SSH, which suits a public machine.
 
 **3. Add users** with the wcp client on the same machine, passing the
 public address so join lines use it:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh | bash
 sudo "$(command -v wcp)" add alice --host https://wcp.example.com   # bare
 wcp add alice --host https://wcp.example.com                        # Docker
 ```
@@ -275,8 +277,8 @@ Networks → Tunnels, then pass `--cloudflare-token -` to setup and paste
 its token. Give the tunnel the public hostname in the dashboard, with
 the service `http://127.0.0.1:8081`.
 
-**Removing it:** `sudo bash teardown.sh --mode bare` (or `docker`)
-stops the server and the tunnel; it prints how to delete the tunnel and
+**Removing it:** `sudo bash /opt/wcp/teardown.sh --mode bare` (or
+`docker`) stops the server and the tunnel; it prints how to delete the tunnel and
 DNS record from your Cloudflare account. Data stays unless you add
 `--purge-data`.
 

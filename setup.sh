@@ -9,6 +9,25 @@
 # are setup-ssh.sh's job, not this script's -- see --help there.
 set -euo pipefail
 
+# Piped from curl (curl ... | sudo bash -s -- ...) there is no checkout
+# beside the script: fetch wcp's scripts into /opt/wcp, keeping what
+# earlier runs generated there, and run this one from that folder with
+# the terminal as its input.
+if [ ! -f "$(dirname "${BASH_SOURCE[0]:-}")/utils/sh/print.sh" ]; then
+    if [ "$EUID" -ne 0 ]; then
+        echo "[ERROR] run it as root: curl -fsSL <url> | sudo bash -s -- <options>" >&2
+        exit 1
+    fi
+    mkdir -p /opt/wcp
+    curl -fsSL https://github.com/dhavids/wcp/archive/refs/heads/dev.tar.gz |
+        tar -xz -C /opt/wcp --strip-components=1
+    cd /opt/wcp
+    if { true < /dev/tty; } 2> /dev/null; then
+        exec bash ./setup.sh "$@" < /dev/tty
+    fi
+    exec bash ./setup.sh "$@"
+fi
+
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO="dhavids/wcp"
 # TUNNEL_MARK heads the cloudflared config setup writes, so a rerun knows

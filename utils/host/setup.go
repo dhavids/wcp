@@ -182,7 +182,7 @@ func printAdminSteps(sudo bool) {
 	}
 	fmt.Println()
 	fmt.Println("Then add users with the wcp client on this machine:")
-	fmt.Println("  curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/main/" +
+	fmt.Println("  curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/" +
 		"install.sh | bash")
 	fmt.Printf("  %s add <name> --host <address devices use>\n", wcp)
 	fmt.Printf("  %s admin users\n", wcp)
