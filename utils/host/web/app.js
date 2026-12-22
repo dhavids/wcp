@@ -176,8 +176,8 @@
   }
 
   // takeOnDoubleClick makes a double click or double tap on tr (not on
-  // its buttons) copy its entry when it is text and download it when it
-  // is a file, named by nameOf when the entry carries no name of its own.
+  // its buttons) copy its entry when it is text and, after asking, save
+  // it when it is a file, named by nameOf when it carries no name.
   // The load starts on the second click; phones allow the clipboard only
   // inside the click itself, so there a first try may fail and a second
   // double tap copies the text already loaded.
@@ -205,8 +205,8 @@
       try {
         const got = ready || await item;
         if (got.text === undefined) {
-          saveBytes(got.bytes, got.name);
-          note(tr, "Downloading");
+          const saved = await askSave(got.bytes, got.name);
+          if (saved) note(tr, saved);
           return;
         }
         note(tr, await copyText(got.text) ? "Copied" :
@@ -216,6 +216,27 @@
         note(tr, err.message);
       }
     });
+  }
+
+  // askSave saves bytes as name after asking: in a Save as window where
+  // the browser has one (Chrome and Edge on https), else after a confirm
+  // box. It returns what to show on the row, or "" when cancelled.
+  async function askSave(bytes, name) {
+    if (window.showSaveFilePicker) {
+      try {
+        const handle = await window.showSaveFilePicker({ suggestedName: name });
+        const file = await handle.createWritable();
+        await file.write(bytes);
+        await file.close();
+        return "Saved";
+      } catch (err) {
+        if (err.name === "AbortError") return "";
+        // Without a fresh click the window may be refused: ask instead
+      }
+    }
+    if (!confirm("Download " + name + " (" + humanSize(bytes.length) + ")?")) return "";
+    saveBytes(bytes, name);
+    return "Downloading";
   }
 
   // note shows text at the start of tr's file cell for a moment, ahead
@@ -612,8 +633,8 @@
         el("td", { className: "when", textContent: shortDate(new Date(row.sent_at)) }),
         actions,
       ]);
-      takeOnDoubleClick(tr, () => loadInboxItem(row.id),
-        () => row.name.replace(/\.txt$/, ""));
+      // Inbox items come from others, so they take Open or Keep, not a
+      // double click
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);
     }
