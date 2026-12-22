@@ -1,12 +1,13 @@
 #!/bin/bash
 # Run second (after setup-ssh.sh), as the admin user it created: installs
 # whatever the chosen deployment style needs (Docker, Tailscale), then
-# fetches the wcp-server release binary if none is present, runs its own
-# --setup to generate the systemd unit / Docker files, starts the server,
-# and checks that it answers; with --public-host it also publishes wcp
-# through a Cloudflare Tunnel. WCP_VERSION pins the release (default:
-# latest; --beta for the newest beta). User creation and SSH hardening
-# are setup-ssh.sh's job, not this script's -- see --help there.
+# fetches the wcp-server release binary (again on a rerun if the release
+# changed), runs its own --setup to generate the systemd unit / Docker
+# files, starts the server, and checks that it answers; with
+# --public-host it also publishes wcp through a Cloudflare Tunnel.
+# WCP_VERSION pins the release (default: latest; --beta for the newest
+# beta). User creation and SSH hardening are setup-ssh.sh's job, not
+# this script's -- see --help there.
 set -euo pipefail
 
 # Piped from curl (curl ... | sudo bash -s -- ...) there is no checkout
@@ -94,7 +95,7 @@ list_steps() {
     cat << 'STEPS'
 Steps (run in this order by default):
   install-req   Install whatever --mode/--network need (docker, tailscale)
-  fetch-server  Download the wcp-server release binary unless one is present
+  fetch-server  Download the wcp-server release binary, again if it changed
   generate      Run server --setup to write the systemd/Docker files
   up            Start the server from the files generate wrote
   adopt         Offer to move the users of a server wcp serve runs on this
@@ -142,32 +143,59 @@ step_install_req() {
     bash "$SCRIPT_DIR/utils/sh/install-req.sh" "${reqs[@]}"
 }
 
+# release_tag prints the release tag to install: WCP_VERSION, the newest
+# beta for --beta, else the latest release; nothing when GitHub can't say.
+release_tag() {
+    local tag="${WCP_VERSION:-}" target
+    if [ "$tag" = "beta" ]; then
+        # GitHub lists releases newest first, betas (pre-releases) included
+        tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" |
+            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)"
+    elif [ -z "$tag" ]; then
+        # /releases/latest redirects to /releases/tag/<tag>
+        target="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
+            "https://github.com/$REPO/releases/latest" || true)"
+        tag="${target##*/releases/tag/}"
+        [ "$tag" = "$target" ] && tag=""
+    fi
+    echo "$tag"
+}
+
+# step_fetch_server installs the wanted release's wcp-server beside this
+# script, and on a rerun replaces it when that release changed. The tag
+# it installed is kept in .wcp-server-tag; a binary without one in a git
+# checkout is a local build, which it leaves alone.
 step_fetch_server() {
-    if [ -x "$SCRIPT_DIR/wcp-server" ] || command -v wcp-server &> /dev/null; then
-        print_info "wcp-server binary already present, not downloading"
+    local bin="$SCRIPT_DIR/wcp-server" stamp="$SCRIPT_DIR/.wcp-server-tag"
+    local have="" arch tag base workdir expected
+    if [ ! -e "$bin" ] && command -v wcp-server &> /dev/null; then
+        print_info "using $(command -v wcp-server), not downloading"
         return
     fi
-    local arch tag target base workdir expected
+    if [ -x "$bin" ]; then
+        [ -f "$stamp" ] && have="$(cat "$stamp")"
+        if [ -z "$have" ] && [ -d "$SCRIPT_DIR/.git" ]; then
+            print_info "using the wcp-server built here, not downloading"
+            return
+        fi
+    fi
     case "$(uname -m)" in
         x86_64) arch="amd64" ;;
         aarch64|arm64) arch="arm64" ;;
         *) print_error "no wcp-server release for $(uname -m)"; exit 1 ;;
     esac
-    tag="${WCP_VERSION:-}"
-    if [ "$tag" = "beta" ]; then
-        # GitHub lists releases newest first, betas (pre-releases) included
-        tag="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" |
-            sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
-    fi
+    tag="$(release_tag)"
     if [ -z "$tag" ]; then
-        # /releases/latest redirects to /releases/tag/<tag>
-        target="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
-            "https://github.com/$REPO/releases/latest")"
-        tag="${target##*/releases/tag/}"
-        if [ "$tag" = "$target" ] || [ -z "$tag" ]; then
-            print_error "no published release found for $REPO"
-            exit 1
+        if [ -x "$bin" ]; then
+            print_warn "could not look up the release -- keeping the wcp-server here"
+            return
         fi
+        print_error "no published release found for $REPO"
+        exit 1
+    fi
+    if [ "$have" = "$tag" ]; then
+        print_info "wcp-server is already $tag"
+        return
     fi
 
     local asset="wcp-server_linux_$arch"
@@ -176,16 +204,19 @@ step_fetch_server() {
     print_info "downloading $asset @ $tag"
     curl -fsSL -o "$workdir/$asset" "$base/$asset"
     curl -fsSL -o "$workdir/checksums.txt" "$base/checksums.txt"
-    expected="$(grep " $asset\$" "$workdir/checksums.txt" | cut -d' ' -f1)"
+    expected="$(grep " $asset\$" "$workdir/checksums.txt" | cut -d' ' -f1 || true)"
     if [ -z "$expected" ] ||
         [ "$(sha256sum "$workdir/$asset" | cut -d' ' -f1)" != "$expected" ]; then
         print_error "checksum mismatch for $asset"
         rm -rf "$workdir"
         exit 1
     fi
-    install -m 755 "$workdir/$asset" "$SCRIPT_DIR/wcp-server"
+    # a new file renamed over the old one, since the running server holds it
+    install -m 755 "$workdir/$asset" "$bin.new"
+    mv -f "$bin.new" "$bin"
+    echo "$tag" > "$stamp"
     rm -rf "$workdir"
-    print_info "installed $SCRIPT_DIR/wcp-server ($tag)"
+    print_info "installed $bin ($tag${have:+, was $have})"
 }
 
 step_generate() {

@@ -3,3 +3,4 @@
 *.test
 /files/
 /wcp-server
+/.wcp-server-tag

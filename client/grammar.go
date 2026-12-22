@@ -246,3 +246,24 @@ func isNumber(text string) bool {
 	}
 	return true
 }
+
+// maxCommandLen is the length of wcp's longest command phrase, an action
+// and a kind such as "clear download-path". Text that starts with a
+// command word but runs longer, like "list of things to buy", is text.
+func maxCommandLen() int {
+	longest := 0
+	for word := range commandWords {
+		longest = max(longest, len(word))
+	}
+	action, kind := 0, 0
+	for word := range routeActions {
+		action = max(action, len(word))
+	}
+	for word := range kindNames {
+		kind = max(kind, len(word))
+	}
+	for word := range verbTargets {
+		kind = max(kind, len(word))
+	}
+	return max(longest, action+1+kind)
+}

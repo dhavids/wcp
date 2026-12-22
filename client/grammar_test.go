@@ -69,3 +69,17 @@ func TestRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestNotTextReasonLength(t *testing.T) {
+	for text, refused := range map[string]bool{
+		"list of things to buy":   false,
+		"keep milk":               true,
+		"get milk":                true,
+		"get milk from the store": false,
+		"a short":                 true,
+	} {
+		if got := notTextReason(text) != ""; got != refused {
+			t.Errorf("notTextReason(%q) refused = %v, want %v", text, got, refused)
+		}
+	}
+}

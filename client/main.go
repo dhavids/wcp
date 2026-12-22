@@ -363,11 +363,12 @@ func doUpload(f *Flags) int {
 // rather than text to upload, or "" when they look like text.
 func notTextReason(text string) string {
 	first, _, _ := strings.Cut(text, " ")
+	command := len([]rune(text)) <= maxCommandLen()
 	switch {
-	case first == "get" || first == "set" || first == "clear":
+	case command && (first == "get" || first == "set" || first == "clear"):
 		return fmt.Sprintf("%q is not a wcp command (wcp %s takes %s)",
 			text, first, verbTargetList())
-	case commandWords[first]:
+	case command && commandWords[first]:
 		return fmt.Sprintf("%q looks like a wcp command (see wcp -h)", text)
 	case len([]rune(text)) < minArgTextLen:
 		return fmt.Sprintf("%q is under %d characters, which is often a typo",
