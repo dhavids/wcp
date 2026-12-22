@@ -31,7 +31,7 @@ func setupFlagSet() (
 		"data directory; in docker mode a host folder to mount, instead of a volume")
 	addr = fs.String("addr", ":8081", "address to listen on")
 	container = fs.String("container", defaultContainer, "docker mode: container name")
-	network = fs.String("network", "", "deployment style: tailscale or domain")
+	network = fs.String("network", "", "deployment style: tailscale (bind to this box's tailnet IP)")
 	build = fs.Bool("build", false,
 		"docker mode: build the image from source instead of pulling the release image")
 	return fs, mode, dataDir, addr, container, network, build

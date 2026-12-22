@@ -17,11 +17,9 @@ func applyNetworkMode(network, mode, addr string) (string, []string, error) {
 		return addr, nil, nil
 	case "tailscale":
 		return tailscaleNetwork(addr)
-	case "domain":
-		return domainNetwork(mode, addr)
 	default:
 		return addr, nil, fmt.Errorf(
-			"server: unknown -network %q (want tailscale or domain)", network)
+			"server: unknown -network %q (want tailscale)", network)
 	}
 }
 
@@ -51,20 +49,6 @@ func tailscaleNetwork(addr string) (string, []string, error) {
 	}
 	notes = append(notes, fmt.Sprintf("binding to tailnet IP %s", ip))
 	return newAddr, notes, nil
-}
-
-func domainNetwork(mode, addr string) (string, []string, error) {
-	if mode != "docker" {
-		return addr, nil, fmt.Errorf(
-			"server: -network domain needs -mode docker (bare metal isn't supported)")
-	}
-	newAddr, notes, err := tailscaleNetwork(addr)
-	notes = append(notes,
-		"this box only needs to listen on the tailnet -- public exposure happens",
-		"on the VPS via deploy.sh, not here. Next: run deploy.sh on the VPS with",
-		"--host-ip <this box's tailscale ip> --domain <your domain>",
-	)
-	return newAddr, notes, err
 }
 
 func tailscaleIP() (string, error) {

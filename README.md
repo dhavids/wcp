@@ -237,7 +237,8 @@ and the DNS record, starts the server, and checks that
 else, setup says so; rerun with `--overwrite-dns` to move it.
 
 On a fresh VPS where you only have root, `sudo bash setup-ssh.sh --help`
-shows how to create that sudo user first.
+shows how to create that sudo user first; its `--harden` also turns on
+a firewall, fail2ban and key-only SSH, which suits a public machine.
 
 **3. Add users** with the wcp client on the same machine, passing the
 public address so join lines use it:

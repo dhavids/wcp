@@ -15,8 +15,8 @@ doesn't need separate manual prep per style:
 
 | Style | `-network` value | What it needs |
 |---|---|---|
-| Tailscale only | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `-network tailscale` checks both and binds `-addr` to the tailnet IP automatically. No VPS/domain/deploy.sh involved. |
-| Subdomain (real domain) | `domain` | Forces `-mode docker` (bare metal domain exposure isn't supported). The tunnel itself is `setup.sh --public-host`'s job (step 4). |
+| Tailscale only | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `-network tailscale` checks both and binds `-addr` to the tailnet IP automatically. No domain involved. |
+| Public (real domain) | unset | `setup.sh --public-host` (step 4): wcp listens on `127.0.0.1:8081` and the box's own Cloudflare tunnel publishes it, bare or Docker. |
 
 Leave `-network` unset to skip all of this and set `-addr` by hand —
 useful for a dev box that isn't actually being exposed yet.
@@ -38,10 +38,13 @@ sudo bash setup-ssh.sh --user wcp -k ~/.ssh/id_ed25519.pub
 sudo bash setup-ssh.sh --user wcp -g someuser -i a1b2c3d4
 ```
 
-`--harden` additionally runs SSH hardening, reusing another
-checkout's `harden.sh` (`--server-repo`, default `~/server`) rather
-than forking 186 lines of security-sensitive script into this repo —
-skip it entirely for a first pass, it's optional. `--only`/`--skip`/
+`--harden` additionally runs `utils/sh/harden.sh`: apt upgrade and
+unattended-upgrades, ufw (deny incoming except OpenSSH and
+`tailscale0`), fail2ban, and key-only SSH through a
+`sshd_config.d/00-harden.conf` drop-in (it asks before restarting sshd,
+then writes `/etc/wcp-hardened`). It runs on its own too, with
+`--only`/`--skip`/`--start` over `baseline`, `firewall`, `ssh-harden`.
+Optional — skip it for a first pass. `--only`/`--skip`/
 `--start` (step names: `create-user`, `harden`) resume a run that
 failed partway through.
 
@@ -50,7 +53,7 @@ Once that's done, SSH in as the new user and build (or download) the
 
 ```
 sudo bash setup.sh --mode bare --network tailscale
-sudo bash setup.sh --mode docker --network domain
+sudo bash setup.sh --mode docker --public-host wcp.example.com
 ```
 
 `--only`/`--skip`/`--start` (step names: `install-req`, `generate`)
@@ -140,10 +143,6 @@ sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
 - `verify` checks the local address, the tailnet name and the public
   name; the public check resolves through Cloudflare's DNS over HTTPS
   and retries for a minute, since a fresh record may not resolve yet.
-
-The older layout, where the tunnel ran on a VPS and `deploy.sh` there
-pointed it at the box's Tailscale IP, still works but is no longer the
-default.
 
 ## 5. Cutting a release
 
@@ -251,8 +250,8 @@ wcp --host <endpoint> <code>
 
 ## 7. First real test matrix: tailscale, three VMs
 
-First real-hardware pass, tailscale style (simplest — no `deploy.sh`/
-VPS involved). Three VMs on one tailnet: an Ubuntu Server VM runs
+First real-hardware pass, tailscale style (simplest — no domain
+involved). Three VMs on one tailnet: an Ubuntu Server VM runs
 `wcp-host` itself; a Windows VM and an Ubuntu 22.04 VM are
 client-only, each reaching the host over its Tailscale IP.
 
@@ -398,7 +397,7 @@ server --setup
   -mode string
     	install mode: bare or docker (prompted if omitted)
   -network string
-    	deployment style: tailscale or domain
+    	deployment style: tailscale (bind to this box's tailnet IP)
 
 server --version
     print this build's version

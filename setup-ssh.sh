@@ -2,9 +2,8 @@
 # Run first, as root: creates --user (checking for openssh-server first)
 # and hardens SSH if --harden is passed. Once done, SSH in as that user
 # and run setup.sh for the server/deps part — no need to stay in this
-# root session. Mirrors the server repo's own setup-ssh.sh, including
-# its -g/-i GitHub-key format, trimmed of its copy-repo step (wcp has
-# nothing of its own worth self-copying onto the new user).
+# root session. --harden runs utils/sh/harden.sh: updates, a firewall,
+# fail2ban and key-only SSH.
 set -euo pipefail
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,7 +17,6 @@ GITHUB_USER=""
 KEY_ID=""
 EMAIL=""
 HARDEN=""
-SERVER_REPO="${SERVER_REPO:-$HOME/server}"
 ONLY=""
 SKIP=""
 START=""
@@ -48,9 +46,8 @@ Optional:
                           trailing characters of each -g key. Falls back
                           to -e if not given.
   -e, --email VALUE       Fallback id for -g if -i isn't given
-  --harden                Also run SSH hardening (needs --server-repo)
-  --server-repo PATH      Checkout providing harden.sh for --harden
-                          (default: ~/server)
+  --harden                Also harden the box: updates, firewall, fail2ban,
+                          key-only SSH (utils/sh/harden.sh)
   --only STEPS            Run only these comma-separated steps
   --skip STEPS            Run all steps except these comma-separated ones
   --start STEP            Resume from this step onward
@@ -171,12 +168,7 @@ step_harden() {
     if [ -z "$HARDEN" ]; then
         return
     fi
-    if [ ! -f "$SERVER_REPO/utils/sh/harden.sh" ]; then
-        print_error "--harden needs $SERVER_REPO/utils/sh/harden.sh"
-        print_error "pass --server-repo to point at a checkout that has it"
-        exit 1
-    fi
-    bash "$SERVER_REPO/utils/sh/harden.sh" --user "$ADMIN_USER"
+    bash "$SCRIPT_DIR/utils/sh/harden.sh" --user "$ADMIN_USER"
 }
 
 
@@ -190,7 +182,6 @@ while [ $# -gt 0 ]; do
         -i|--key-id) KEY_ID="$2"; shift 2 ;;
         -e|--email) EMAIL="$2"; shift 2 ;;
         --harden) HARDEN="1"; shift ;;
-        --server-repo) SERVER_REPO="$2"; shift 2 ;;
         --only) ONLY="$2"; shift 2 ;;
         --skip) SKIP="$2"; shift 2 ;;
         --start) START="$2"; shift 2 ;;

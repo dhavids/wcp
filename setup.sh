@@ -42,9 +42,11 @@ Required:
   --mode MODE          bare or docker (passed through to server --setup)
 
 Optional:
-  --network STYLE      tailscale or domain (passed to server
-                       --setup, see its --help for what each needs)
-  --addr ADDR          Listen address override (passed to server --setup)
+  --network STYLE      tailscale: listen on this box's tailnet IP (passed
+                       to server --setup)
+  --addr ADDR          Listen address override (passed to server --setup;
+                       default :8081, or 127.0.0.1:8081 with --public-host,
+                       so only the tunnel reaches it)
   --container NAME     Docker mode: container name
   --data-dir DIR       Bare metal mode: data directory
   --beta               Use the newest beta release (a test build)
@@ -178,7 +180,12 @@ step_generate() {
     local args=(--setup)
     [ -n "$MODE" ] && args+=(-mode "$MODE")
     [ -n "$NETWORK" ] && args+=(-network "$NETWORK")
-    [ -n "$ADDR" ] && args+=(-addr "$ADDR")
+    local addr="$ADDR"
+    # Behind a tunnel only cloudflared on this box needs to reach wcp
+    if [ -z "$addr" ] && [ -z "$NETWORK" ] && [ -n "$PUBLIC_HOST" ]; then
+        addr="127.0.0.1:8081"
+    fi
+    [ -n "$addr" ] && args+=(-addr "$addr")
     [ -n "$CONTAINER" ] && args+=(-container "$CONTAINER")
     [ -n "$DATA_DIR" ] && args+=(-data-dir "$DATA_DIR")
     [ -n "$BUILD" ] && args+=(-build)
