@@ -119,7 +119,8 @@ func doSetToken(token string) int {
 }
 
 // checkLogin confirms user and token against the stored wcp-host
-// server, warning instead when any of the three isn't configured yet.
+// server, by the route other requests would take, warning instead when
+// any of the three isn't configured yet.
 func checkLogin(user, token string) int {
 	host, err := config.ReadStoredHost()
 	if err != nil {
@@ -129,6 +130,9 @@ func checkLogin(user, token string) int {
 	if host == "" || user == "" || token == "" {
 		printWarn("host, user or token not set yet — storing without checking")
 		return 0
+	}
+	if routed, err := resolveWcpHost(&Flags{}); err == nil {
+		host = routed
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)

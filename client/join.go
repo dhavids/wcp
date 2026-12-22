@@ -162,11 +162,10 @@ func runJoin(args []string) int {
 	if signedInToSeveral() {
 		printInfo("Added. wcp list hosts lists your servers.")
 	}
-	if code := checkLogin(bundle.User, bundle.Token); code != 0 {
-		return code
-	}
-	refreshRoutes(bundle.Host, bundle.User, bundle.Token)
-	return 0
+	// Ask for the routes where the line itself answered: on a network
+	// that blocks the server's public name, the tailnet still works
+	refreshRoutes(hostURL, bundle.User, bundle.Token)
+	return checkLogin(bundle.User, bundle.Token)
 }
 
 // runInvite handles `wcp invite [--web]`: it prints a join line that
@@ -198,11 +197,18 @@ func runInvite(args []string) int {
 		return 1
 	}
 
+	// The line names the public address; the request takes the route
+	// this device's other requests take
+	sendTo, err := resolveWcpHost(&Flags{})
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
 	bundle := joinBundle{Host: hostURL, User: user, Token: token, Key: key}
 	line, err := sealInvite(bundle, func(sealed []byte) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 		defer cancel()
-		return backend.CreateInvite(ctx, hostURL, user, token, sealed)
+		return backend.CreateInvite(ctx, sendTo, user, token, sealed)
 	})
 	if err != nil {
 		printError(err.Error())
@@ -220,6 +226,7 @@ func runInvite(args []string) int {
 		return 0
 	}
 	printJoinLine(line)
+	printTailnetJoinLine(line, hostURL)
 	return 0
 }
 
@@ -315,4 +322,18 @@ func printJoinLine(line string) {
 		int(index.InviteLife.Minutes()),
 	))
 	fmt.Println("wcp join " + line)
+}
+
+// printTailnetJoinLine prints line again by the server's tailnet route,
+// for a device on a network that blocks the public name; the code is
+// the same, so either line works once.
+func printTailnetJoinLine(line, hostURL string) {
+	tailnet := config.ReadStoredRoutes().Tailnet
+	if tailnet == "" || tailnet == hostURL {
+		return
+	}
+	hostPart := strings.TrimSuffix(strings.TrimPrefix(hostURL, "http://"), "/")
+	tailPart := strings.TrimSuffix(strings.TrimPrefix(tailnet, "http://"), "/")
+	printInfo("or over the tailnet:")
+	fmt.Println("wcp join " + tailPart + strings.TrimPrefix(line, hostPart))
 }
