@@ -314,6 +314,7 @@ Data stays unless you add `--purge-data`.
 Uploading and fetching are just `wcp <file>` and `wcp <code>`. Everything
 else reads `wcp <action> <kind>`, such as `wcp list inbox` or
 `wcp send log`, and the other way round works too (`wcp inbox list`).
+`wcp help inbox` (or `wcp inbox -h`) explains one kind.
 
 ```
 wcp report.pdf                 # upload a file → alice/1a (kept a day)

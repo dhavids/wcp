@@ -43,16 +43,20 @@ func doSetDownloadPath(dir string) int {
 }
 
 func doGetDownloadPath() int {
-	dir, err := config.ReadDownloadPath()
-	if err != nil {
+	if _, err := config.ReadDownloadPath(); err != nil {
 		printError(err.Error())
 		return 1
 	}
-	if dir == "" {
-		dir = config.DefaultDownloadDir()
-	}
-	fmt.Println(dir)
+	fmt.Println(downloadDir())
 	return 0
+}
+
+// downloadDir is the set download path, or the platform default.
+func downloadDir() string {
+	if dir, _ := config.ReadDownloadPath(); dir != "" {
+		return dir
+	}
+	return config.DefaultDownloadDir()
 }
 
 func doClearDownloadPath() int {

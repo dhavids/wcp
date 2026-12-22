@@ -40,7 +40,6 @@ var commandWords = map[string]bool{
 func main() {
 	// The server's own copy of wcp runs it as wcp --server <its flags>
 	if len(os.Args) > 1 && os.Args[1] == "--server" {
-		host.ServerArgs = []string{"--server"}
 		os.Exit(host.Run(os.Args[2:], version))
 	}
 	rc := dispatch(os.Args)
@@ -87,13 +86,19 @@ func dispatch(args []string) int {
 // runWcp is the full CLI's entry point once argv[0] has been resolved to
 // the default mode.
 func runWcp(args []string) int {
-	typed := strings.Join(args, "\x00")
-	args, form := route(args)
-	// a new form that routes to a flag has nothing to suggest
-	newForm := strings.Join(args, "\x00") != typed
-	suggestForm(form)
+	if helpAsked(args) {
+		return 0
+	}
+	args = route(args)
 	if len(args) > 0 {
 		switch args[0] {
+		case "help":
+			return runHelp(args[1:])
+		case "version":
+			if len(args) == 1 {
+				fmt.Println(version)
+				return 0
+			}
 		case routeWcpc:
 			return rtlog.Track(
 				entryPoint(), "wcpc", args, func() int { return runWcpc(args[1:]) },
@@ -105,13 +110,26 @@ func runWcp(args []string) int {
 		case routeDraft:
 			full := len(args) > 1 && args[1] == "--full"
 			return showBuffer(full)
+		case routeDraftAdd, routeDraftSend, routeDraftClear:
+			return runDraft(args)
 		case routeServer:
 			return rtlog.Track(entryPoint(), args[1]+" server", args, func() int {
 				return runServer(args[1], args[2:])
 			})
+		case routeUpdate:
+			return rtlog.Track(entryPoint(), "update", args, func() int {
+				return doUpdate(len(args) > 1)
+			})
+		case routeUninstall:
+			return rtlog.Track(
+				entryPoint(), "uninstall", args, func() int { return doUninstall() },
+			)
 		case "serve":
-			return runServe(args[1:])
-		case "add":
+			// how an installed per-user server starts; nobody types it
+			if len(args) > 1 && args[1] == "--background" {
+				return runServe(args[1:])
+			}
+		case routeAddUser:
 			return runAdd(args[1:])
 		case "join":
 			return runJoin(args[1:])
@@ -121,25 +139,25 @@ func runWcp(args []string) int {
 			return runAdmin(args[1:])
 		case "stop":
 			return runStop(args[1:])
-		case "queue":
+		case routeQueue:
 			return runQueue(args[1:])
 		case "post":
 			return rtlog.Track(entryPoint(), "post", args, func() int {
 				return runPost(args[1:])
 			})
-		case "inbox":
+		case routeInbox:
 			return rtlog.Track(entryPoint(), "inbox", args, func() int {
 				return runInbox(args[1:])
 			})
-		case "request":
+		case routeRequest:
 			return rtlog.Track(entryPoint(), "request", args, func() int {
 				return runRequest(args[1:])
 			})
-		case "hosts":
+		case routeHosts:
 			return runHosts(args[1:])
-		case "debug":
+		case routeDebug:
 			return runDebug(args[1:])
-		case "log":
+		case routeLog:
 			return rtlog.Track(entryPoint(), "log", args, func() int {
 				return runLog(args[1:])
 			})
@@ -155,12 +173,11 @@ func runWcp(args []string) int {
 			return rtlog.Track(entryPoint(), "rm", args, func() int {
 				return runRm(args[1:])
 			})
+		case routeCodes:
+			return rtlog.Track(entryPoint(), "check", args, func() int {
+				return runCheck(args[1:])
+			})
 		}
-	}
-	if len(args) > 0 && args[0] == "check" {
-		return rtlog.Track(entryPoint(), "check", args, func() int {
-			return runCheck(args[1:])
-		})
 	}
 	if isVerbCommand(args) {
 		return runVerb(args)
@@ -179,29 +196,8 @@ func runWcp(args []string) int {
 		fmt.Println(version)
 		return 0
 	}
-	if form == "" && !newForm {
-		suggestForm(flagForm(f))
-	}
-	if f.Update {
-		return rtlog.Track(entryPoint(), "update", args, func() int {
-			return doUpdate(f.Beta)
-		})
-	}
-	if f.Uninstall {
-		return rtlog.Track(
-			entryPoint(), "uninstall", args, func() int { return doUninstall() },
-		)
-	}
 	if f.HotkeyDaemon {
 		return runHotkeyDaemonMode()
-	}
-	if f.Accumulate || f.Send || f.ClearBuffer {
-		return rtlog.Track(
-			entryPoint(),
-			bufferCmdName(f),
-			args,
-			func() int { return runBufferAction(f, readAllStdin) },
-		)
 	}
 	if f.Paste {
 		return rtlog.Track(
@@ -265,17 +261,26 @@ func targetsHotkeyVerb(args []string) bool {
 		(args[0] == "get" || args[0] == "set" || args[0] == "clear")
 }
 
-// bufferCmdName picks the history label for whichever buffer flag f
-// carries — accumulate, send, or clear are mutually exclusive here.
-func bufferCmdName(f *Flags) string {
-	switch {
-	case f.Send:
-		return "buffer-send"
-	case f.ClearBuffer:
-		return "buffer-clear"
-	default:
-		return "buffer-accumulate"
+// runDraft runs add, send or clear draft, whose handler form is one of
+// route's draft words and the rest of the command.
+func runDraft(args []string) int {
+	f, err := ParseArgs(args[1:])
+	if err != nil {
+		printError(err.Error())
+		return 1
 	}
+	name := "draft-add"
+	switch args[0] {
+	case routeDraftSend:
+		f.Send, name = true, "draft-send"
+	case routeDraftClear:
+		f.ClearBuffer, name = true, "draft-clear"
+	default:
+		f.Accumulate = true
+	}
+	return rtlog.Track(entryPoint(), name, args, func() int {
+		return runBufferAction(f, readAllStdin)
+	})
 }
 
 // runPasteUpload handles -c/--clipboard: upload whatever is on the local
@@ -384,8 +389,11 @@ func notTextReason(text string) string {
 	case command && (first == "get" || first == "set" || first == "clear"):
 		return fmt.Sprintf("%q is not a wcp command (wcp %s takes %s)",
 			text, first, verbTargetList())
+	case command && commandWords[first] && findTopic(first) != nil:
+		return fmt.Sprintf("%q is not a wcp command (wcp help %s)", text,
+			findTopic(first).name)
 	case command && commandWords[first]:
-		return fmt.Sprintf("%q looks like a wcp command (see wcp -h)", text)
+		return fmt.Sprintf("%q is not a wcp command (see wcp -h)", text)
 	case len([]rune(text)) < minArgTextLen:
 		return fmt.Sprintf("%q is under %d characters, which is often a typo",
 			text, minArgTextLen)
@@ -448,7 +456,7 @@ func runWcpc(args []string) int {
 		return 1
 	}
 	if f.Help {
-		fmt.Print(Usage())
+		fmt.Print(TopicHelp(findTopic("buffer")))
 		return 0
 	}
 	if f.Version {
@@ -478,7 +486,7 @@ func runWcpp(args []string) int {
 		return 1
 	}
 	if f.Help {
-		fmt.Print(Usage())
+		fmt.Print(TopicHelp(findTopic("buffer")))
 		return 0
 	}
 	if f.Version {
@@ -505,7 +513,7 @@ func runWcpv(args []string) int {
 	}
 	f.ToClipboard = true
 	if f.Help {
-		fmt.Print(Usage())
+		fmt.Print(TopicHelp(findTopic("buffer")))
 		return 0
 	}
 	if f.Version {

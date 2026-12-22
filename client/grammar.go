@@ -1,22 +1,30 @@
 package main
 
-import (
-	"strings"
-)
-
 // wcp's commands read `wcp <action> <kind> [args]`, or `wcp <kind>
 // <action> [args]`, the same way round as owrap's. route rewrites them
-// into the forms the handlers read, which are the older commands; those
-// still work for now, and say their new form when used.
+// into the forms the handlers read, which start with an internal word
+// that can't be typed, so only the documented forms reach a handler.
 
-// Internal first words route gives the buffer slot's commands, which
-// run as wcpc and wcpp rather than through runWcp's own switch; they
-// can't be typed, so text never lands here.
+// Internal first words route gives; they can't be typed, so text never
+// lands here.
 const (
-	routeWcpc   = "\x00wcpc"
-	routeWcpp   = "\x00wcpp"
-	routeDraft  = "\x00draft"
-	routeServer = "\x00server"
+	routeWcpc       = "\x00wcpc"
+	routeWcpp       = "\x00wcpp"
+	routeDraft      = "\x00draft"
+	routeDraftAdd   = "\x00draft-add"
+	routeDraftSend  = "\x00draft-send"
+	routeDraftClear = "\x00draft-clear"
+	routeServer     = "\x00server"
+	routeCodes      = "\x00codes"
+	routeInbox      = "\x00inbox"
+	routeRequest    = "\x00request"
+	routeHosts      = "\x00hosts"
+	routeQueue      = "\x00queue"
+	routeLog        = "\x00log"
+	routeDebug      = "\x00debug"
+	routeAddUser    = "\x00add-user"
+	routeUpdate     = "\x00update"
+	routeUninstall  = "\x00uninstall"
 )
 
 // kindNames maps each kind's spellings to the one route uses.
@@ -43,11 +51,11 @@ var routeActions = map[string]bool{
 	"setup": true,
 }
 
-// route returns the handler form of args, and the new form to suggest
-// when args used an old one ("" otherwise).
-func route(args []string) (routed []string, newForm string) {
+// route returns the handler form of args; args that are no action and
+// kind come back as typed.
+func route(args []string) []string {
 	if len(args) == 0 {
-		return args, ""
+		return args
 	}
 	typed := args
 	// <kind> <action> reads the same as <action> <kind>
@@ -62,13 +70,13 @@ func route(args []string) (routed []string, newForm string) {
 		rest = args[2:]
 	}
 	if routed := routeAction(action, kind, rest); routed != nil {
-		return routed, ""
+		return routed
 	}
 	// wcp user set alice is set user alice; anything else stays as typed
 	if isVerbCommand(args) {
-		return args, ""
+		return args
 	}
-	return typed, oldForm(typed)
+	return typed
 }
 
 // routeAction maps one action on one kind to its handler form, or nil
@@ -77,65 +85,68 @@ func routeAction(action, kind string, rest []string) []string {
 	with := func(head ...string) []string { return append(head, rest...) }
 	switch action + " " + kind {
 	case "list code":
-		return with("check")
+		return with(routeCodes)
 	case "list ":
 		// wcp list [temp|perm|<day>]; other words are text to upload
 		if len(rest) == 0 || rest[0] == "temp" || rest[0] == "perm" ||
 			isNumber(rest[0]) {
-			return with("check")
+			return with(routeCodes)
 		}
 	case "list inbox":
-		return with("inbox")
+		return with(routeInbox)
 	case "list request":
-		return with("request", "list")
+		return with(routeRequest, "list")
 	case "list host":
-		return with("hosts")
+		return with(routeHosts)
 	case "list queue":
-		return with("queue")
+		return with(routeQueue)
 	case "list user":
 		return with("admin", "users")
 	case "rm code":
 		return with("rm")
 	case "rm inbox":
-		return with("inbox", "rm")
+		return with(routeInbox, "rm")
 	case "rm request":
-		return with("request", "rm")
+		return with(routeRequest, "rm")
 	case "keep inbox":
-		return with("inbox", "keep")
+		return with(routeInbox, "keep")
 	case "open inbox":
-		return with("inbox")
+		if len(rest) > 0 && isNumber(rest[0]) {
+			return with(routeInbox)
+		}
+		return []string{routeInbox, "open"}
 	case "add request":
-		return with("request")
+		return with(routeRequest)
 	case "add user":
-		return with("add")
+		return with(routeAddUser)
 	case "add host":
 		return with("join")
 	case "add draft":
-		return with("-a")
+		return with(routeDraftAdd)
 	case "get draft":
 		return with(routeDraft)
 	case "send draft":
-		return with("-s")
+		return with(routeDraftSend)
 	case "clear draft":
-		return with("--clear")
+		return with(routeDraftClear)
 	case "send buffer":
 		return with(routeWcpc)
 	case "get buffer":
 		return with(routeWcpp)
 	case "get log":
-		return with("log")
+		return with(routeLog)
 	case "send log":
-		return with("log", "send")
+		return with(routeLog, "send")
 	case "send queue":
-		return with("queue", "send")
+		return with(routeQueue, "send")
 	case "drop queue":
-		return with("queue", "drop")
+		return with(routeQueue, "drop")
 	case "get debug":
-		return with("debug")
+		return with(routeDebug)
 	case "set debug":
-		return with("debug")
+		return with(routeDebug)
 	case "clear debug":
-		return with("debug", "off")
+		return with(routeDebug, "off")
 	case "get server", "start server", "stop server", "restart server",
 		"update server", "setup server", "rm server":
 		return with(routeServer, action)
@@ -144,13 +155,13 @@ func routeAction(action, kind string, rest []string) []string {
 	case "update":
 		switch {
 		case len(rest) == 0:
-			return []string{"--update"}
+			return []string{routeUpdate}
 		case len(rest) == 1 && rest[0] == "beta":
-			return []string{"--update", "--beta"}
+			return []string{routeUpdate, "beta"}
 		}
 	case "uninstall":
 		if len(rest) == 0 {
-			return []string{"--uninstall"}
+			return []string{routeUninstall}
 		}
 	case "switch", "leave":
 		// the kind is optional: wcp switch 2, wcp switch host 2
@@ -163,104 +174,6 @@ func routeAction(action, kind string, rest []string) []string {
 		}
 	}
 	return nil
-}
-
-// oldForm names the new form of an older command, or "" when args are
-// not one.
-func oldForm(args []string) string {
-	rest := strings.Join(args[1:], " ")
-	join := func(words ...string) string {
-		return strings.TrimSpace("wcp " + strings.Join(words, " "))
-	}
-	switch args[0] {
-	case "check":
-		return join("list codes", rest)
-	case "hosts":
-		return join("list hosts")
-	case "inbox":
-		if len(args) == 1 {
-			return join("list inbox")
-		}
-		if isNumber(args[1]) {
-			return join("open inbox", rest)
-		}
-	case "queue":
-		if len(args) == 1 {
-			return join("list queue")
-		}
-	case "log":
-		if len(args) == 1 || args[1] != "send" {
-			return join("get log", rest)
-		}
-	case "request":
-		if len(args) == 1 || strings.HasPrefix(args[1], "-") {
-			return join("add request", rest)
-		}
-	case "debug":
-		switch {
-		case len(args) == 1:
-			return join("get debug")
-		case args[1] == "off":
-			return join("clear debug")
-		case args[1] != "log":
-			return join("set debug", rest)
-		}
-	case "add":
-		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
-			return join("add user", rest)
-		}
-	case "serve":
-		return serveForm(args[1:])
-	}
-	return ""
-}
-
-// serveForm names the wcp setup server or wcp rm server form of wcp serve
-// with args; "" for the form autostart runs, which nobody types.
-func serveForm(args []string) string {
-	words := []string{"wcp", "setup", "server"}
-	for _, arg := range args {
-		switch arg {
-		case "--background":
-			return ""
-		case "--uninstall":
-			return "wcp rm server"
-		case "--install":
-			words = append(words, "-d")
-		default:
-			words = append(words, arg)
-		}
-	}
-	return strings.Join(words, " ")
-}
-
-// flagForm names the new form of an action wcp still takes as a flag,
-// or "" for none.
-func flagForm(f *Flags) string {
-	switch {
-	case f.Update && f.Beta:
-		return "wcp update beta"
-	case f.Update:
-		return "wcp update"
-	case f.Uninstall:
-		return "wcp uninstall"
-	case f.ClearBuffer:
-		return "wcp clear draft"
-	case f.Send:
-		return "wcp send draft"
-	case f.Accumulate && len(f.Args) == 0:
-		return "wcp add draft (with text or stdin), or wcp get draft"
-	case f.Accumulate:
-		return "wcp add draft " + strings.Join(f.Args, " ")
-	}
-	return ""
-}
-
-// suggestForm tells the person the new form of the command they typed.
-func suggestForm(form string) {
-	if form != "" {
-		printWarn("next time: " + form + " (the old form goes in a later release)")
-	}
 }
 
 func isNumber(text string) bool {

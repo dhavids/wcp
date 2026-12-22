@@ -39,6 +39,11 @@ const (
 `
 )
 
+// adminCommands are wcp admin's commands, as its usage lists them.
+var adminCommands = []string{
+	"users", "reset", "quota", "retention", "log", "routes", "debug",
+}
+
 // adminTarget is the server install that wcp admin and wcp add work on:
 // a Docker container, or a data directory on this machine.
 type adminTarget struct {

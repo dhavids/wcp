@@ -6,11 +6,8 @@ import (
 	"strings"
 )
 
-// applyNetworkMode resolves the dependency/binding story for one of
-// the two deployment styles, returning the addr --setup should
-// actually write and any extra lines to print alongside the usual
-// next steps. network == "" is a no-op, for setups that don't need
-// this at all.
+// applyNetworkMode returns the address the install files should name
+// for network, and notes worth showing. network "" keeps addr.
 func applyNetworkMode(network, mode, addr string) (string, []string, error) {
 	switch network {
 	case "":

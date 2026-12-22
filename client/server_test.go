@@ -55,26 +55,13 @@ func TestRouteServer(t *testing.T) {
 		"update server beta":    {routeServer, "update", "beta"},
 		"server update --force": {routeServer, "update", "--force"},
 		"stop client":           {"stop", "client"},
-		"update beta":           {"--update", "--beta"},
+		"update beta":           {routeUpdate, "beta"},
 		"setup server -d":       {routeServer, "setup", "-d"},
 		"server rm":             {routeServer, "rm"},
 	} {
-		got, _ := route(strings.Fields(typed))
+		got := route(strings.Fields(typed))
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("route(%q) = %q, want %q", typed, got, want)
-		}
-	}
-}
-
-func TestServeForm(t *testing.T) {
-	for typed, want := range map[string]string{
-		"serve":                           "wcp setup server",
-		"serve --install --port 9000":     "wcp setup server -d --port 9000",
-		"serve --uninstall":               "wcp rm server",
-		"serve --background --data-dir d": "",
-	} {
-		if got := oldForm(strings.Fields(typed)); got != want {
-			t.Errorf("oldForm(%q) = %q, want %q", typed, got, want)
 		}
 	}
 }

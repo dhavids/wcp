@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"wcp/utils"
+	"wcp/utils/host"
 )
 
 // setupOptions are the options of a system setup.
@@ -261,38 +262,28 @@ func (s *systemSetup) copySelf() error {
 	return nil
 }
 
-// generate has the server's copy write the systemd unit or the Docker
-// files into setupDir.
+// generate writes the systemd unit or the Docker files into setupDir,
+// the unit running the server's copy of wcp.
 func (s *systemSetup) generate() error {
 	if _, err := os.Stat(systemCopyPath); err != nil {
 		return errors.New("no wcp in " + systemCopyPath + " - run the copy step")
-	}
-	args := []string{"--server", "--setup", "-mode", s.mode}
-	if s.network != "" {
-		args = append(args, "-network", s.network)
-	}
-	if s.listenAddr != "" {
-		args = append(args, "-addr", s.listenAddr)
-	}
-	if s.container != "" {
-		args = append(args, "-container", s.container)
-	}
-	if s.dataDir != "" {
-		args = append(args, "-data-dir", s.dataDir)
 	}
 	if s.build {
 		if _, err := os.Stat(filepath.Join(setupDir, "go.mod")); err != nil {
 			return errors.New("--build needs wcp's source in " + setupDir +
 				" - setup.sh fetches it there")
 		}
-		args = append(args, "-build")
 	}
-	cmd := exec.Command(systemCopyPath, args...)
-	cmd.Dir = setupDir
-	cmd.Env = append(os.Environ(), "WCP_SETUP_SH=1")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	notes, err := host.WriteInstallFiles(setupDir, host.InstallFiles{
+		Mode: s.mode, Exe: systemCopyPath, DataDir: s.dataDir,
+		Addr: s.listenAddr, Container: s.container, Network: s.network,
+		Build: s.build, Version: version,
+	})
+	if err != nil {
 		return fmt.Errorf("writing the files: %w", err)
+	}
+	for _, note := range notes {
+		printInfo("generate: " + note)
 	}
 	return nil
 }

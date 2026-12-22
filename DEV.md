@@ -9,16 +9,16 @@ This is the deploy runbook: what to do, in order, to stand up
 
 ## 1. Pick a deployment style, up front
 
-Two styles, each with its own dependency on the server side —
-`--setup`'s `-network` flag checks/wires the right one so step 2
-doesn't need separate manual prep per style:
+Two styles, each with its own dependency on the server side — setup's
+`--network` option checks/wires the right one so step 2 doesn't need
+separate manual prep per style:
 
-| Style | `-network` value | What it needs |
+| Style | `--network` value | What it needs |
 |---|---|---|
-| Tailscale only | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `-network tailscale` checks both and binds `-addr` to the tailnet IP automatically. No domain involved. |
+| Tailscale only | `tailscale` | `tailscale` installed and `tailscale up` already run on this box — `--network tailscale` checks both and binds `--addr` to the tailnet IP automatically. No domain involved. |
 | Public (real domain) | unset | `setup.sh --public-host` (step 4): wcp listens on `127.0.0.1:8081` and the box's own Cloudflare tunnel publishes it, bare or Docker. |
 
-Leave `-network` unset to skip all of this and set `-addr` by hand —
+Leave `--network` unset to skip all of this and set `--addr` by hand —
 useful for a dev box that isn't actually being exposed yet.
 
 ## 2. Install the server
@@ -27,10 +27,9 @@ Two scripts, same split as `guac`/`derp`'s own `setup-ssh.sh` +
 `setup.sh` (right down to the `-g`/`-i`/`-e` GitHub-key flags):
 `setup-ssh.sh` (bash, root) checks for `openssh-server`, creates a
 sudo admin user, and optionally hardens SSH; `setup.sh` (run next, as
-that user) installs whatever the style from step 1 needs (Docker,
-Tailscale) via `utils/conf/*.conf`, then calls the `server` binary's
-own `--setup`, which only *generates* files (unit/compose) and
-never touches anything privileged on its own.
+root) fetches wcp and runs `wcp setup server -d`, which installs what
+the style from step 1 needs (Docker, Tailscale), writes the unit or
+compose file, and starts the server.
 
 ```
 sudo bash setup-ssh.sh --user wcp -k ~/.ssh/id_ed25519.pub
@@ -63,36 +62,26 @@ setup server -d --mode bare ...` does the same, copying itself to
 `install-req`, `copy` (setup.sh's `fetch-server`), `generate`, `up`,
 `adopt`, `serve`, `tunnel`, `routes`, `verify` (`--list-steps`), and
 `--only`/`--skip`/`--start` resume a run that failed partway through.
-install-req runs `utils/sh/install-req.sh`, built into wcp. Calling
-`bin/wcp --server --setup` directly still writes the files alone for
-anyone who'd rather do the rest by hand — see `server --help`'s
-`--setup` section below for every flag that reaches it either way.
+install-req runs `utils/sh/install-req.sh`, built into wcp. The
+generate step writes into `/opt/wcp`:
 
-- **Bare metal** writes a systemd unit pointing at the already-
-  installed binary. Next steps it prints:
-  ```
-  sudo cp ./wcp-server.service /etc/systemd/system/
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now wcp-server
-  ```
-- **Docker** writes a `Dockerfile` (source builds only) and
-  `docker-compose.yml` (a named volume for `/data`, not a bind
-  mount). Next steps it prints:
-  ```
-  docker compose up -d --build
-  ```
+- **Bare metal**: `wcp-server.service`, running `/opt/wcp/bin/wcp
+  --server`, which `up` installs and starts.
+- **Docker**: `docker-compose.yml` (a named volume for `/data` unless
+  `--data-dir` names a host folder), plus a `Dockerfile` with `--build`.
+  `wcp setup server -h` lists every option.
 
 To reverse this, `sudo "$(command -v wcp)" rm server` stops and removes
 the service or container, the Tailscale Serve port and the cloudflared
-setup wrote (and a leftover `swcp` from older installs); `sudo bash
-teardown.sh` runs it too. `--purge-data` additionally deletes every
-user's data (irreversible); teardown.sh's `--remove-user --user <name>`
-additionally deletes the admin account `setup-ssh.sh` created.
+setup wrote; `sudo bash teardown.sh` runs it too. `--purge-data`
+additionally deletes every user's data (irreversible); teardown.sh's
+`--remove-user --user <name>` additionally deletes the admin account
+`setup-ssh.sh` created.
 
 ## 3. Provision users and server-wide config
 
 Once the server's running, install the `wcp` client on the same
-machine and use `wcp add` / `wcp admin`. They find the install by
+machine and use `wcp add user` / `wcp admin`. They find the install by
 themselves — a running Docker container named `wcp`, then
 `/var/lib/wcp` (a bare install, which needs sudo), then the
 personal server's data folder — or take `--docker <name>` / `--data-dir
@@ -100,7 +89,7 @@ personal server's data folder — or take `--docker <name>` / `--data-dir
 join line:
 
 ```
-sudo "$(command -v wcp)" add <name> --host <url>   # prints a join line
+sudo "$(command -v wcp)" add user <name> --host <url>   # prints a join line
 sudo "$(command -v wcp)" admin users
 sudo "$(command -v wcp)" admin reset <name>        # lost device: new token + join line
 sudo "$(command -v wcp)" admin quota <name> 2gb
@@ -110,8 +99,7 @@ sudo "$(command -v wcp)" admin retention 7
 (Docker installs don't need sudo if your user can run `docker`.)
 On each of the user's machines: `wcp join <line>`; from a signed-in
 device, `wcp invite` prints a line for the next one, `wcp invite
---web` a link for a browser. Older installs may still have the
-`swcp` script `--setup` used to write; it keeps working.
+--web` a link for a browser.
 
 ## 4. Public exposure (Cloudflare Tunnel)
 
@@ -226,7 +214,8 @@ still restarts a personal server that runs the installed wcp itself.
 `wcp get|start|stop|restart|rm server` act on the system server under
 sudo or when it is the only one, else on the personal one, and print
 the sudo or admin-shell command when they need rights this shell lacks.
-`wcp serve [--install|--uninstall]` still works, and names its new form.
+`wcp help <topic>` (or `wcp <kind> -h`) explains one kind; COMMANDS.md
+holds them all.
 
 To test an update before publishing a release, serve a folder holding
 `tag` (the version to offer), `checksums.txt` (`sha256sum` output) and
@@ -315,12 +304,9 @@ tailscale ip -4                              # note this — VM 2/3 target it
 
 # setup.sh fetches the release wcp into bin/; or: go build -o bin/wcp ./client
 sudo bash setup.sh --mode bare --network tailscale
-sudo cp ./wcp-server.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now wcp-server
 
 curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh | bash
-sudo "$(command -v wcp)" add alice --host http://<vm1-ts-ip>:8081
+sudo "$(command -v wcp)" add user alice --host http://<vm1-ts-ip>:8081
 wcp join <the line it printed>
 echo hello | wcp -p
 wcp <code>
@@ -414,21 +400,6 @@ server --set-debug
     	data directory (indexes + blobs) (default "/var/lib/wcp")
   -for string
     	how long to log every request with its time, e.g. 10m (at most 24h), or off
-
-server --setup
-    generate bare metal or Docker install files
-  -addr string
-    	address to listen on (default ":8081")
-  -build
-    	docker mode: build the image from source instead of pulling the release image
-  -container string
-    	docker mode: container name (default "wcp")
-  -data-dir string
-    	data directory; in docker mode a host folder to mount, instead of a volume (default "/var/lib/wcp")
-  -mode string
-    	install mode: bare or docker (prompted if omitted)
-  -network string
-    	deployment style: tailscale (bind to this box's tailnet IP)
 
 server --version
     print this build's version

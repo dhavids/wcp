@@ -1,6 +1,11 @@
 package host
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestRenderSystemdUnit(t *testing.T) {
 	unit := renderSystemdUnit("/usr/local/bin/server", "/var/lib/wcp", ":8081")
@@ -59,4 +64,22 @@ func indexOf(s, substr string) int {
 		}
 	}
 	return -1
+}
+
+func TestWriteInstallFilesBare(t *testing.T) {
+	dir := t.TempDir()
+	_, err := WriteInstallFiles(dir, InstallFiles{
+		Mode: "bare", Exe: "/opt/wcp/bin/wcp", DataDir: filepath.Join(dir, "data"),
+		Addr: "127.0.0.1:8081",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit, err := os.ReadFile(filepath.Join(dir, "wcp-server.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(unit), "/opt/wcp/bin/wcp --server") {
+		t.Errorf("the unit does not run wcp --server:\n%s", unit)
+	}
 }

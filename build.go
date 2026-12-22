@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strings"
 )
 
 const (
@@ -28,6 +29,9 @@ const (
 
 	clientStart = "<!-- BEGIN GENERATED: wcp -h (build.go) -->"
 	clientEnd   = "<!-- END GENERATED: wcp -h -->"
+
+	topicsStart = "<!-- BEGIN GENERATED: wcp help all (build.go) -->"
+	topicsEnd   = "<!-- END GENERATED: wcp help all -->"
 
 	serverStart = "<!-- BEGIN GENERATED: server --help (build.go) -->"
 	serverEnd   = "<!-- END GENERATED: server --help -->"
@@ -47,22 +51,28 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "build: capturing wcp -h:", err)
 		return 1
 	}
+	topicsHelp, err := capture("./client", "help", "all")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "build: capturing wcp help all:", err)
+		return 1
+	}
 	serverHelp, err := capture("./server", "--help")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "build: capturing server --help:", err)
 		return 1
 	}
 
-	commands, commandsChanged, err := updateBlock(
-		commandsPath, clientStart, clientEnd, fence(clientHelp),
-	)
+	commands, commandsChanged, err := updateBlocks(commandsPath, []block{
+		{clientStart, clientEnd, fence(clientHelp)},
+		{topicsStart, topicsEnd, fence(topicsHelp)},
+	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "build:", err)
 		return 1
 	}
-	dev, devChanged, err := updateBlock(
-		devPath, serverStart, serverEnd, fence(serverHelp),
-	)
+	dev, devChanged, err := updateBlocks(devPath, []block{
+		{serverStart, serverEnd, fence(serverHelp)},
+	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "build:", err)
 		return 1
@@ -95,15 +105,16 @@ func run(args []string) int {
 	return 0
 }
 
-// capture runs `go run pkg arg` and returns its combined output —
-// both wcp -h and server --help print their reference to stdout and
-// exit 0, but capturing stderr too means a build failure shows up as
-// a meaningful diff instead of an empty block.
-func capture(pkg, arg string) (string, error) {
-	cmd := exec.Command("go", "run", pkg, arg)
+// capture runs `go run pkg args...` and returns its combined output —
+// wcp -h, wcp help all and server --help print their reference to
+// stdout and exit 0, but capturing stderr too means a build failure
+// shows up as a meaningful diff instead of an empty block.
+func capture(pkg string, args ...string) (string, error) {
+	cmd := exec.Command("go", append([]string{"run", pkg}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("running `go run %s %s`: %w\n%s", pkg, arg, err, out)
+		return "", fmt.Errorf("running `go run %s %s`: %w\n%s", pkg,
+			strings.Join(args, " "), err, out)
 	}
 	return string(out), nil
 }
@@ -112,30 +123,34 @@ func fence(text string) string {
 	return "```\n" + text + "```"
 }
 
-// updateBlock replaces the start..end marked block in path's content
-// with block, appending it instead if the markers aren't present
-// yet. Returns the new content and whether it differs from what's on
-// disk.
-func updateBlock(
-	path, start, end, block string,
-) (newContent []byte, changed bool, err error) {
+// block is one generated block: its markers and its new text.
+type block struct {
+	start, end, text string
+}
+
+// updateBlocks replaces each block's start..end marked part of path's
+// content with its text, appending it instead if the markers aren't
+// present yet. Returns the new content and whether it differs from
+// what's on disk.
+func updateBlocks(path string, blocks []block) (newContent []byte, changed bool,
+	err error) {
 	original, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false, fmt.Errorf("reading %s: %w", path, err)
 	}
-
-	body := `(?s).*?`
-	pattern := regexp.MustCompile(regexp.QuoteMeta(start) + body + regexp.QuoteMeta(end))
-	replacement := start + "\n" + block + "\n" + end
-
-	var updated []byte
-	if pattern.Match(original) {
-		updated = pattern.ReplaceAllLiteral(original, []byte(replacement))
-	} else {
-		updated = append(
-			bytes.TrimRight(original, "\n"), []byte("\n\n"+replacement+"\n")...,
-		)
+	updated := original
+	for _, b := range blocks {
+		body := `(?s).*?`
+		pattern := regexp.MustCompile(regexp.QuoteMeta(b.start) + body +
+			regexp.QuoteMeta(b.end))
+		replacement := b.start + "\n" + b.text + "\n" + b.end
+		if pattern.Match(updated) {
+			updated = pattern.ReplaceAllLiteral(updated, []byte(replacement))
+		} else {
+			updated = append(
+				bytes.TrimRight(updated, "\n"), []byte("\n\n"+replacement+"\n")...,
+			)
+		}
 	}
-
 	return updated, !bytes.Equal(original, updated), nil
 }

@@ -132,10 +132,17 @@ func runInbox(args []string) int {
 			markInboxListed()
 		}
 		return rc
-	case len(args) == 1 && args[0] != "rm" && args[0] != "keep":
-		return openInboxItem(ctx, host, user, token, args[0], false, public, private)
-	case len(args) == 2 && (args[1] == "-u" || args[1] == "--unzip"):
-		return openInboxItem(ctx, host, user, token, args[0], true, public, private)
+	case isNumber(args[0]):
+		f, err := ParseArgs(args[1:])
+		if err != nil {
+			printError(err.Error())
+			return 1
+		}
+		if len(f.Args) > 0 {
+			printError("usage: wcp open inbox <n> [-u] [-o <path>]")
+			return 1
+		}
+		return openInboxItem(ctx, host, user, token, args[0], f, public, private)
 	case len(args) == 2 && args[0] == "keep",
 		len(args) == 3 && args[0] == "keep" && args[2] == "-p":
 		return keepInboxItem(ctx, host, user, token, args[1], len(args) == 3, public, private)
@@ -289,7 +296,7 @@ func listInbox(
 }
 
 func openInboxItem(
-	ctx context.Context, host, user, token, id string, unzip bool,
+	ctx context.Context, host, user, token, id string, f *Flags,
 	public, private *[32]byte,
 ) int {
 	sealed, err := backend.GetInboxItem(ctx, host, user, token, id)
@@ -306,12 +313,10 @@ func openInboxItem(
 		printError("Inbox item " + id + " can't be opened with your inbox key.")
 		return 1
 	}
-	f, err := ParseArgs(nil)
-	if err != nil {
-		printError(err.Error())
-		return 1
+	if f.OutFile == "" && f.DownloadDir == "" &&
+		bytes.HasPrefix(plain, []byte("wcp-name:")) {
+		f.DownloadDir = filepath.Join(downloadDir(), "inbox") + string(filepath.Separator)
 	}
-	f.Unzip = unzip
 	return emitPlaintext(f, plain, "", stdoutSink)
 }
 
