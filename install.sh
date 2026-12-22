@@ -122,14 +122,46 @@ step_install() {
 
 step_check_path() {
     case ":$PATH:" in
-        *":$install_dir:"*) ;;
+        *":$install_dir:"*) return ;;
+    esac
+    local profile line answer
+    profile="$(shell_profile)"
+    line="export PATH=\"$install_dir:\$PATH\"  # added by the wcp installer"
+    if [[ -f "$profile" ]] && grep -qF "$line" "$profile"; then
+        print_info "$install_dir is in $profile already — open a new terminal"
+        return
+    fi
+    # curl | bash feeds the script on stdin, so ask on the terminal itself
+    if ! { exec 3<>/dev/tty; } 2>/dev/null; then
+        print_info "$install_dir is not on PATH — add this to your shell profile:"
+        echo "  export PATH=\"$install_dir:\$PATH\""
+        return
+    fi
+    printf "[INFO] Add %s to your PATH in %s? [Y/n] " "$install_dir" "$profile" >&3
+    read -r answer <&3 || answer="n"
+    exec 3>&-
+    # tr, not ${answer,,}: macOS still ships bash 3.2
+    case "$(printf %s "$answer" | tr '[:upper:]' '[:lower:]')" in
+        ""|y|yes)
+            printf "\n%s\n" "$line" >> "$profile"
+            print_info "added to $profile — open a new terminal, or run:"
+            echo "  source $profile"
+            ;;
         *)
-            print_info "$install_dir is not on PATH — add this to your shell profile:"
+            print_info "left PATH alone — to add it yourself, put this in $profile:"
             echo "  export PATH=\"$install_dir:\$PATH\""
             ;;
     esac
 }
 
+# shell_profile prints the startup file of the user's login shell.
+shell_profile() {
+    case "$(basename "${SHELL:-}")" in
+        zsh) echo "$HOME/.zshrc" ;;
+        bash) echo "$HOME/.bashrc" ;;
+        *) echo "$HOME/.profile" ;;
+    esac
+}
 
 # Run
 
