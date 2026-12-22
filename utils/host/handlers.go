@@ -214,7 +214,9 @@ func (a *api) addEntry(user, mode string, entry index.Entry) (string, error) {
 }
 
 // handleInvite stores the request body (an encrypted join bundle) as
-// the user's one live invite and replies with its join code.
+// the user's one live invite and replies with its join code. An
+// "expires" query in seconds asks for a longer life; the reply's
+// Wcp-Expires header says how long it got, in seconds.
 func (a *api) handleInvite(w http.ResponseWriter, r *http.Request) {
 	user := r.PathValue("user")
 	if !a.authorized(w, r, user) {
@@ -225,11 +227,16 @@ func (a *api) handleInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server: invite too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	code, err := a.store.InviteSet(user, bundle, time.Now())
+	secs, _ := strconv.ParseInt(r.URL.Query().Get("expires"), 10, 64)
+	now := time.Now()
+	code, expires, err := a.store.InviteSet(
+		user, bundle, time.Duration(secs)*time.Second, now,
+	)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Wcp-Expires", strconv.Itoa(int(expires.Sub(now).Seconds())))
 	w.Write([]byte(code))
 }
 

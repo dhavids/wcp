@@ -62,8 +62,9 @@ Commands: wcp <action> <kind> [args]; wcp <kind> <action> works too.
   switch <n|name|url>            use another server you're signed in to
                                  (hotkeys follow)
   leave [n|name|url]             sign this device out of one
-  invite [--web]                 a join line for another of your devices, or a
-                                 link that signs a browser in
+  invite [--web] [--expires 2h]  a join line for another of your devices, or a
+                                 link that signs a browser in (works once, for
+                                 30 minutes or --expires, up to 24h)
   stop [server|client]           stop this machine's server, hotkey daemon,
                                  or both
   update [beta]                  self-update to the latest release (beta: the

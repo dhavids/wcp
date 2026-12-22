@@ -15,7 +15,6 @@ import (
 	"wcp/utils/cipher"
 	"wcp/utils/config"
 	"wcp/utils/host"
-	"wcp/utils/index"
 )
 
 // joinBundle is what a join line hands a new device: everything it needs
@@ -91,8 +90,10 @@ func runAdd(args []string) int {
 		printError(err.Error())
 		return 1
 	}
-	line, err := sealInvite(bundle, func(sealed []byte) (string, error) {
-		return target.storeInvite(hostURL, user, bundle.Token, sealed)
+	var life time.Duration
+	line, err := sealInvite(bundle, func(sealed []byte) (code string, err error) {
+		code, life, err = target.storeInvite(hostURL, user, bundle.Token, sealed)
+		return code, err
 	})
 	if err != nil {
 		printError(err.Error())
@@ -109,7 +110,7 @@ func runAdd(args []string) int {
 	if target.host == "" && !serverListening(host.TailnetIP(), port) {
 		printWarn("no server is answering yet — start it with wcp serve --install")
 	}
-	printJoinLine(line)
+	printJoinLine(line, life)
 	return 0
 }
 
@@ -168,13 +169,14 @@ func runJoin(args []string) int {
 	return checkLogin(bundle.User, bundle.Token)
 }
 
-// runInvite handles `wcp invite [--web]`: it prints a join line that
-// signs another device in as this device's user, or with --web a link
-// that signs a browser in. A newer invite replaces it.
+// runInvite handles `wcp invite [--web] [--expires <time>]`: it prints
+// a join line that signs another device in as this device's user, or
+// with --web a link that signs a browser in. A newer invite replaces
+// it.
 func runInvite(args []string) int {
-	web := len(args) == 1 && args[0] == "--web"
-	if len(args) != 0 && !web {
-		printError("usage: wcp invite [--web]")
+	web, asked, err := inviteOptions(args)
+	if err != nil {
+		printError(err.Error())
 		return 2
 	}
 	if _, err := storedWcpHost(&Flags{}); err != nil {
@@ -205,32 +207,70 @@ func runInvite(args []string) int {
 		return 1
 	}
 	bundle := joinBundle{Host: hostURL, User: user, Token: token, Key: key}
-	line, err := sealInvite(bundle, func(sealed []byte) (string, error) {
+	var life time.Duration
+	line, err := sealInvite(bundle, func(sealed []byte) (code string, err error) {
 		ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 		defer cancel()
-		return backend.CreateInvite(ctx, sendTo, user, token, sealed)
+		code, life, err = backend.CreateInvite(ctx, sendTo, user, token, sealed, asked)
+		return code, err
 	})
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
+	if asked > life {
+		printWarn("the server gave it only " + lifeText(life))
+	}
 	if web {
 		// The browser link puts the code and key after "#", which
 		// browsers never send to the server
 		code := line[strings.LastIndex(line, "/")+1:]
-		printInfo(fmt.Sprintf(
-			"open in the browser to sign in (works once, for %d minutes):",
-			int(index.InviteLife.Minutes()),
-		))
+		printInfo("open in the browser to sign in (works once, for " +
+			lifeText(life) + "):")
 		fmt.Println(strings.TrimSuffix(hostURL, "/") + "/" + user + "#join=" + code)
 		return 0
 	}
-	printJoinLine(line)
+	printJoinLine(line, life)
 	printTailnetJoinLine(line, hostURL)
 	return 0
 }
 
 // Helpers
+
+// inviteOptions reads `wcp invite`'s flags; life 0 leaves the server's
+// default.
+func inviteOptions(args []string) (web bool, life time.Duration, err error) {
+	usage := errors.New("usage: wcp invite [--web] [--expires <time, e.g. 2h>]")
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--web":
+			web = true
+		case args[i] == "--expires" && i+1 < len(args):
+			if life, err = parseLife(args[i+1]); err != nil {
+				return false, 0, err
+			}
+			i++
+		default:
+			return false, 0, usage
+		}
+	}
+	return web, life, nil
+}
+
+// lifeText says a join line's life the way people do: "30 minutes",
+// "2 hours", "90 minutes".
+func lifeText(life time.Duration) string {
+	minutes := int(life.Round(time.Minute).Minutes())
+	switch {
+	case minutes%60 == 0 && minutes > 60:
+		return fmt.Sprintf("%d hours", minutes/60)
+	case minutes == 60:
+		return "1 hour"
+	case minutes == 1:
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", minutes)
+}
 
 // sealInvite encrypts bundle with a fresh throwaway key, stores it with
 // store (which returns the join code), and returns the join line.
@@ -316,11 +356,8 @@ func serverListening(ip string, port int) bool {
 	return true
 }
 
-func printJoinLine(line string) {
-	printInfo(fmt.Sprintf(
-		"on the device to sign in (works once, for %d minutes):",
-		int(index.InviteLife.Minutes()),
-	))
+func printJoinLine(line string, life time.Duration) {
+	printInfo("on the device to sign in (works once, for " + lifeText(life) + "):")
 	fmt.Println("wcp join " + line)
 }
 

@@ -27,6 +27,9 @@ const (
 	UploadMaxTime = 300 * time.Second
 	// BufferMaxTime bounds a buffer push, which is useless once stale.
 	BufferMaxTime = 30 * time.Second
+	// OldInviteLife is how long a join code works on a server too old
+	// to say.
+	OldInviteLife = 20 * time.Minute
 )
 
 var (

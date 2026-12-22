@@ -102,35 +102,43 @@ func RetrieveWcpHost(
 }
 
 // CreateInvite stores bundle as user's one live invite on host and
-// returns its join code.
+// returns its join code and how long it works. life 0 leaves the
+// server's default; a server too old to say gives OldInviteLife.
 func CreateInvite(
-	ctx context.Context, host, user, token string, bundle []byte,
-) (string, error) {
+	ctx context.Context, host, user, token string, bundle []byte, life time.Duration,
+) (string, time.Duration, error) {
 	url := strings.TrimSuffix(host, "/") + "/" + user + "/invite"
+	if life > 0 {
+		url += "?expires=" + strconv.Itoa(int(life.Seconds()))
+	}
 	req, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, url, bytes.NewReader(bundle),
 	)
 	if err != nil {
-		return "", fmt.Errorf("backend: %w", err)
+		return "", 0, fmt.Errorf("backend: %w", err)
 	}
 	setToken(req, token)
 
 	resp, err := client(RetrieveMaxTime).Do(req)
 	if err != nil {
-		return "", requestError("wcp-host invite request", err)
+		return "", 0, requestError("wcp-host invite request", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("backend: reading wcp-host invite reply: %w", err)
+		return "", 0, fmt.Errorf("backend: reading wcp-host invite reply: %w", err)
 	}
 	reply := strings.TrimSpace(string(raw))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf(
+		return "", 0, fmt.Errorf(
 			"backend: wcp-host invite failed (%d): %s", resp.StatusCode, reply,
 		)
 	}
-	return reply, nil
+	got := OldInviteLife
+	if secs, err := strconv.Atoi(resp.Header.Get("Wcp-Expires")); err == nil {
+		got = time.Duration(secs) * time.Second
+	}
+	return reply, got, nil
 }
 
 // TakeInvite fetches the join bundle behind code, which the server then

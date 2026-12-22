@@ -157,8 +157,10 @@ func runAdminReset(target adminTarget, user string) int {
 		}
 	}
 
-	line, err := sealInvite(bundle, func(sealed []byte) (string, error) {
-		return target.storeInvite(hostURL, user, token, sealed)
+	var life time.Duration
+	line, err := sealInvite(bundle, func(sealed []byte) (code string, err error) {
+		code, life, err = target.storeInvite(hostURL, user, token, sealed)
+		return code, err
 	})
 	if err != nil {
 		printError(err.Error())
@@ -169,7 +171,7 @@ func runAdminReset(target adminTarget, user string) int {
 	if bundle.Key == "" {
 		printInfo("the line has no key: devices that join keep the key they have")
 	}
-	printJoinLine(line)
+	printJoinLine(line, life)
 	printInfo("after one device joins, wcp invite there prints lines for the others")
 	return 0
 }
@@ -362,31 +364,33 @@ func (t adminTarget) dockerToken(user string, create bool) (string, error) {
 	return "", fmt.Errorf("%s printed no token", t.label())
 }
 
-// storeInvite saves a sealed join bundle and returns its code: straight
-// into the data directory, or through the server for a container.
+// storeInvite saves a sealed join bundle and returns its code and how
+// long it works: straight into the data directory, or through the
+// server for a container.
 func (t adminTarget) storeInvite(
 	hostURL, user, token string, sealed []byte,
-) (string, error) {
+) (string, time.Duration, error) {
 	if t.container != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 		defer cancel()
-		code, err := backend.CreateInvite(ctx, hostURL, user, token, sealed)
+		code, life, err := backend.CreateInvite(ctx, hostURL, user, token, sealed, 0)
 		if err != nil {
-			return "", fmt.Errorf("storing the join line through %s "+
+			return "", 0, fmt.Errorf("storing the join line through %s "+
 				"(pass the address devices use with --host): %w", hostURL, err)
 		}
-		return code, nil
+		return code, life, nil
 	}
 	defer t.handBack()
 	store, err := index.NewStore(t.dataDir)
 	if err != nil {
-		return "", fmt.Errorf("opening %s: %w", t.label(), err)
+		return "", 0, fmt.Errorf("opening %s: %w", t.label(), err)
 	}
-	code, err := store.InviteSet(user, sealed, time.Now())
+	now := time.Now()
+	code, expires, err := store.InviteSet(user, sealed, 0, now)
 	if err != nil {
-		return "", fmt.Errorf("storing the join line: %w", err)
+		return "", 0, fmt.Errorf("storing the join line: %w", err)
 	}
-	return code, nil
+	return code, expires.Sub(now), nil
 }
 
 // handBack gives a system install's files back to its service after

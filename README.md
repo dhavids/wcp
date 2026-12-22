@@ -61,8 +61,9 @@ wcp join 100.101.102.103:8081/alice/j4kq9z-Xh3kP2...
 ```
 
 A join line carries everything a device needs (server address, user,
-access token and encryption key). It works **once, for 20 minutes**,
-and any newer line for the same user replaces it.
+access token and encryption key). It works **once, for 30 minutes**,
+and any newer line for the same user replaces it. `wcp invite --expires 2h`
+makes a line that waits longer, up to 24 hours.
 
 The device keeps the token and key in files only you can read. On a
 desktop, `wcp set keychain on` also seals them with the OS keychain
