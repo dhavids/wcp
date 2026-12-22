@@ -152,6 +152,20 @@ input[type="file"] {
   color: var(--muted);
 }
 
+/* A picked file's name reads as plainly as typed text; "No file
+   chosen" stays muted */
+input[type="file"].picked { color: var(--fg); }
+
+#upload-clear {
+  align-self: center;
+  padding: 0 0.2rem;
+  color: var(--muted);
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+#upload-clear:hover { color: var(--fg); }
+
 input[type="file"]::file-selector-button {
   margin-right: 0.6rem;
   padding: 0.35rem 0.75rem;
@@ -207,7 +221,9 @@ td.actions { width: 13rem; white-space: nowrap; }
 }
 td.file .from { color: var(--muted); font-size: 0.9rem; }
 .new { color: var(--accent); font-size: 0.8rem; font-weight: 600; }
-#ask-status code { word-break: break-all; }
+/* The link made for someone to send a file stands out from its hint */
+#ask-status code { word-break: break-all; color: var(--accent); font-weight: 600; }
+#ask-status button.link { margin-left: 0.5rem; }
 td.empty { color: var(--muted); font-size: 0.9rem; text-align: left; }
 td.actions button + button { margin-left: 0.35rem; }
 tbody tr:not(.viewer-row, .more-row):hover td { background: var(--panel); }

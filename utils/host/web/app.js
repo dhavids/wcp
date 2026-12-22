@@ -1023,10 +1023,14 @@
     return plain;
   }
 
-  // showBundle offers a zip or a code each once more than one file is
-  // picked
-  function showBundle() {
-    $("upload-bundle").hidden = $("upload-file").files.length < 2;
+  // showPicked shows the picked files' names in full colour with an ×
+  // to clear them, and offers a zip or a code each once more than one
+  // file is picked
+  function showPicked() {
+    const count = $("upload-file").files.length;
+    $("upload-file").classList.toggle("picked", count > 0);
+    $("upload-clear").hidden = !count;
+    $("upload-bundle").hidden = count < 2;
   }
 
   // fitUploadText sizes the upload box to its text: one line when empty
@@ -1108,7 +1112,7 @@
     status.textContent = codes[0] === "buffer" ? "Saved to your buffer." :
       "Saved as " + codes.map((code) => pageUser + "/" + code).join(", ") + ".";
     $("upload-form").reset();
-    showBundle();
+    showPicked();
     refresh();
   }
 
@@ -1160,7 +1164,11 @@
       if (confirm("Sign this browser out?")) signedOut("");
     };
     $("upload-form").onsubmit = upload;
-    $("upload-file").onchange = showBundle;
+    $("upload-file").onchange = showPicked;
+    $("upload-clear").onclick = () => {
+      $("upload-file").value = "";
+      showPicked();
+    };
     $("ask-form").onsubmit = makeUploadLink;
     $("viewer-close").onclick = closeViewer;
     $("refresh").onclick = refreshClicked;

@@ -94,15 +94,18 @@
       </span>
     </div>
 
-    <form id="upload-form" class="panel">
+    <form id="upload-form" class="panel" autocomplete="off">
       <label for="upload-text">Upload</label>
       <p class="hint">Type or paste text, or pick files.</p>
       <textarea id="upload-text" rows="1" spellcheck="false"></textarea>
       <div class="row">
         <input id="upload-file" type="file" multiple>
-        <select id="upload-bundle" hidden>
-          <option value="zip">One code (zip)</option>
-          <option value="each">A code each</option>
+        <button id="upload-clear" class="link" type="button" hidden
+          title="Clear the picked files" aria-label="Clear the picked files">×</button>
+        <select id="upload-bundle" hidden
+          title="Zip: one code for all the files. Each: a code per file.">
+          <option value="zip" title="One code holding a zip of all the files">Zip</option>
+          <option value="each" title="A separate code for each file">Each</option>
         </select>
         <select id="upload-mode">
           <option id="upload-temp" value="temp">Temporary</option>
