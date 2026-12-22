@@ -20,7 +20,8 @@ import (
 
 const (
 	postUsage  = "usage: wcp post <user> <file | code | text...> (-f: the text as is)"
-	inboxUsage = "usage: wcp inbox [<n> | keep <n> [-p] | rm <n>...]"
+	inboxUsage = "usage: wcp list inbox | wcp open inbox <n> | wcp keep inbox <n> [-p] | " +
+		"wcp rm inbox <n>..."
 )
 
 // runPost handles `wcp post <user> <file | text...>`: seals a file,
@@ -66,7 +67,7 @@ func runPost(args []string) int {
 	defer cancel()
 	keys, err := backend.GetPostKeys(ctx, host, user, token, to)
 	if errors.Is(err, backend.ErrNotFound) {
-		printError(fmt.Sprintf("%s has no inbox yet. Ask them to run wcp inbox once.", to))
+		printError(fmt.Sprintf("%s has no inbox yet. Ask them to run wcp list inbox once.", to))
 		return 1
 	}
 	if err != nil {
@@ -290,7 +291,7 @@ func openInboxItem(
 ) int {
 	sealed, err := backend.GetInboxItem(ctx, host, user, token, id)
 	if errors.Is(err, backend.ErrNotFound) {
-		printError("There is no inbox item " + id + ". wcp inbox lists them.")
+		printError("There is no inbox item " + id + ". wcp list inbox lists them.")
 		return 1
 	}
 	if err != nil {
@@ -319,7 +320,7 @@ func keepInboxItem(
 ) int {
 	sealed, err := backend.GetInboxItem(ctx, host, user, token, id)
 	if errors.Is(err, backend.ErrNotFound) {
-		printError("There is no inbox item " + id + ". wcp inbox lists them.")
+		printError("There is no inbox item " + id + ". wcp list inbox lists them.")
 		return 1
 	}
 	if err != nil {

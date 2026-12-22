@@ -59,7 +59,7 @@ func (a *api) handleRequestAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok, err := a.store.KeysGet(user); err != nil || !ok {
-		http.Error(w, "server: set up your inbox first (wcp inbox)", http.StatusConflict)
+		http.Error(w, "server: set up your inbox first (wcp list inbox)", http.StatusConflict)
 		return
 	}
 	var set requestSettings

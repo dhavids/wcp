@@ -53,7 +53,7 @@ func runQueue(args []string) int {
 	case args[0] == "drop" && len(args) == 2:
 		return dropQueue(args[1])
 	}
-	printError("usage: wcp queue [send | drop <n|all>]")
+	printError("usage: wcp list queue | wcp send queue | wcp drop queue <n|all>")
 	return 2
 }
 

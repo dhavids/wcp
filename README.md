@@ -48,7 +48,7 @@ The quickest start, on a machine that's on your tailnet:
 
 ```
 wcp serve --install          # start the server now, and whenever this machine starts
-wcp add alice --login        # create user alice, sign this machine in as alice, print a join line
+wcp add user alice --login   # create user alice, sign this machine in as alice, print a join line
 ```
 
 Then on alice's other device, run the line `wcp add` printed:
@@ -74,7 +74,7 @@ signs it in; without it, it isn't signed in as anyone).
 
 | You want to | Run | On |
 |---|---|---|
-| give someone an account, e.g. jones | `wcp add jones`, then send them the line | the server |
+| give someone an account, e.g. jones | `wcp add user jones`, then send them the line | the server |
 | add another device of jones's | `wcp invite` (no name: it's for whoever that device is signed in as) | any device already signed in as jones |
 | let jones back in after losing a device, or all of them | `wcp admin reset jones`, then send them the line | the server |
 
@@ -187,14 +187,14 @@ that address or the machine can't be reached at all.
 ### When wcp is slow
 
 ```
-wcp debug 10m       # for 10 minutes, log each step's time
+wcp set debug 10m   # for 10 minutes, log each step's time
 wcpc                # ...do what is slow, from the terminal or a hotkey
-wcp log             # the steps: clipboard reads, the tailnet check, DNS,
+wcp get log         # the steps: clipboard reads, the tailnet check, DNS,
                     # connect, TLS, sending, the reply, the whole command
-wcp log send        # send the log to your account as a temp code, to open
+wcp send log        # send the log to your account as a temp code, to open
                     # on another device (-1: the older one; all: every
                     # wcp log, zipped)
-wcp debug off       # stop early
+wcp clear debug     # stop early
 ```
 
 The log keeps times, sizes and route names only, never text, keys or
@@ -250,8 +250,8 @@ public address so join lines use it:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh | bash
-sudo "$(command -v wcp)" add alice --host https://wcp.example.com   # bare
-wcp add alice --host https://wcp.example.com                        # Docker
+sudo "$(command -v wcp)" add user alice --host https://wcp.example.com   # bare
+wcp add user alice --host https://wcp.example.com                        # Docker
 ```
 
 Then `wcp join <line>` on each of alice's devices, as above.
@@ -292,6 +292,10 @@ DNS record from your Cloudflare account. Data stays unless you add
 
 ## Common Commands
 
+Uploading and fetching are just `wcp <file>` and `wcp <code>`. Everything
+else reads `wcp <action> <kind>`, such as `wcp list inbox` or
+`wcp send log`, and the other way round works too (`wcp inbox list`).
+
 ```
 wcp report.pdf                 # upload a file → alice/1a (kept a day)
 wcp some words here            # upload text
@@ -305,7 +309,7 @@ wcp --once photo.jpg           # a share that works for one download, then is go
 wcp 1a                         # fetch your own code (files go to Downloads, or ~/wcp)
 wcp -u 1b                      # fetch a zip and extract it into a folder
 wcp alice/s4kq9z-<key>         # fetch a share someone sent you
-wcp check                      # list your codes by day, and today's day number
+wcp list codes                 # your codes by day, and today's day number
 wcp rm 3b p2                   # delete codes (asks first for permanent ones)
 wcp share 3b                   # share one of your codes: new s code and key, 24h
 ```
@@ -318,21 +322,21 @@ To another user on the same server, sealed so only their devices can
 open it:
 
 ```
-wcp post bob report.pdf        # into bob's inbox (bob runs wcp inbox once first)
-wcp inbox                      # what others sent you; wcp inbox 1 opens it
-wcp inbox keep 1               # move it to a temp code (-p for permanent)
+wcp post bob report.pdf        # into bob's inbox (bob runs wcp list inbox once first)
+wcp list inbox                 # what others sent you; wcp open inbox 1 opens it
+wcp keep inbox 1               # move it to a temp code (-p for permanent)
 ```
 
 To get a file from someone who doesn't use wcp:
 
 ```
-wcp request --note "the invoice"   # prints a link; they open it, pick files, send
-wcp request list                   # your links and whether they were used
+wcp add request --note "the invoice"   # prints a link; they open it, pick files, send
+wcp list requests                      # your links and whether they were used
 ```
 
 The link works once, for 24 hours unless `--expires` says otherwise, and
 needs no login. Several files arrive as one zip. What they send lands
-in `wcp inbox`. Your web page has a
+in your inbox (`wcp list inbox`). Your web page has a
 "Request a file" box that does the same, and an Inbox list with Open,
 Keep and Delete.
 
@@ -340,14 +344,14 @@ On more than one server:
 
 ```
 wcp join <line>                # a second join line adds a server
-wcp hosts                      # list them; * is the one in use,
+wcp list hosts                 # list them; * is the one in use,
                                # with the route (tailnet or public)
 wcp switch cp-test             # use another (by number, name or URL)
 wcp leave 2                    # sign this device out of one
 ```
 
 An upload that can't reach its server is queued and goes out by itself
-once the server answers (`wcp queue` lists them). Clipboard pushes
+once the server answers (`wcp list queue` lists them). Clipboard pushes
 (`wcpc`) are never queued.
 
 As a clipboard between machines:

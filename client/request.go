@@ -11,8 +11,8 @@ import (
 	"wcp/utils/backend"
 )
 
-const requestUsage = "usage: wcp request [--note <text>] [--expires 24h|7d] " +
-	"[--max 100mb] | wcp request list | wcp request rm <code>"
+const requestUsage = "usage: wcp add request [--note <text>] [--expires 24h|7d] " +
+	"[--max 100mb] | wcp list requests | wcp rm request <code>"
 
 // runRequest handles `wcp request`: makes an upload link that lets
 // someone without a login send one file to this user's inbox, lists
@@ -35,7 +35,7 @@ func runRequest(args []string) int {
 	case len(args) == 2 && args[0] == "rm":
 		err := backend.DeleteWcpHost(ctx, host, user, token, "requests/"+args[1])
 		if errors.Is(err, backend.ErrNotFound) {
-			printError("There is no upload link " + args[1] + ". wcp request list shows them.")
+			printError("There is no upload link " + args[1] + ". wcp list requests shows them.")
 			return 1
 		}
 		if err != nil {
@@ -62,8 +62,8 @@ func runRequest(args []string) int {
 		return 1
 	}
 	fmt.Printf("%s/%s/%s\n", strings.TrimSuffix(host, "/"), user, link.Code)
-	printInfo(fmt.Sprintf("Anyone with this link can send you one file, up to %s, "+
-		"until %s. It lands in wcp inbox.", humanSize(int(link.MaxBytes)),
+	printInfo(fmt.Sprintf("Anyone with this link can send you files once, up to %s, "+
+		"until %s. It lands in your inbox (wcp list inbox).", humanSize(int(link.MaxBytes)),
 		link.Expires.Local().Format("2006-01-02 15:04")))
 	return 0
 }
@@ -107,7 +107,7 @@ func listUploadLinks(ctx context.Context, host, user, token string) int {
 		return 1
 	}
 	if len(links) == 0 {
-		printInfo("You have no upload links. wcp request makes one.")
+		printInfo("You have no upload links. wcp add request makes one.")
 		return 0
 	}
 	for _, link := range links {

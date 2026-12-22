@@ -35,7 +35,7 @@ func tellNewInbox() {
 	if note.Count != 1 {
 		items = fmt.Sprintf("%d items", note.Count)
 	}
-	fmt.Fprintf(os.Stderr, "wcp: something new in your inbox (%s): wcp inbox\n", items)
+	fmt.Fprintf(os.Stderr, "wcp: something new in your inbox (%s): wcp list inbox\n", items)
 }
 
 // markInboxListed records that the user has just seen the inbox, so the

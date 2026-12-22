@@ -13,7 +13,7 @@ import (
 )
 
 // logUsage is wcp log's usage text.
-const logUsage = "usage: wcp log [n] [-f] | wcp log send [-1 | all]"
+const logUsage = "usage: wcp get log [n] [-f] | wcp send log [-1 | all]"
 
 // runLog handles `wcp log`: it prints the debug log, or sends it (or
 // every wcp log, zipped) to your account as a temp code, to fetch on
@@ -44,7 +44,7 @@ func sendLog(path string) int {
 			printError("there is no older debug log; it appears when the log " +
 				"passes 5 MB")
 		} else {
-			printError("the debug log is empty; turn it on with wcp debug 10m")
+			printError("the debug log is empty; turn it on with wcp set debug 10m")
 		}
 		return 1
 	}

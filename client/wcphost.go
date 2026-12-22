@@ -44,7 +44,7 @@ func requireStoredLogin() (user, token string, err error) {
 	if token == "" {
 		return "", "", fmt.Errorf(
 			"not signed in — run wcp join <line> with a join line from " +
-				"wcp add or wcp invite",
+				"wcp add user or wcp invite",
 		)
 	}
 	return user, token, nil

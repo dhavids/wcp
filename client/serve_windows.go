@@ -155,7 +155,7 @@ func restartServeAutostart() (restarted bool, err error) {
 	start := "Start-ScheduledTask -TaskName " + psQuote(serveTaskName)
 	if powershell(start) != nil {
 		return true, errors.New("this account may not restart the startup task — " +
-			"the old server runs until Windows restarts, or run wcp --update in an " +
+			"the old server runs until Windows restarts, or run wcp update in an " +
 			"admin shell")
 	}
 	terminate(pid)

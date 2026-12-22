@@ -14,7 +14,7 @@ import (
 // signed in to, * marking the one in use.
 func runHosts(args []string) int {
 	if len(args) > 0 {
-		printError("usage: wcp hosts")
+		printError("usage: wcp list hosts")
 		return 2
 	}
 	profiles, active, err := config.ListProfiles()
@@ -42,7 +42,7 @@ func runHosts(args []string) int {
 // server the one every command, wcpc/wcpp and the hotkeys use.
 func runSwitch(args []string) int {
 	if len(args) != 1 {
-		printError("usage: wcp switch <number|name|url> (wcp hosts lists them)")
+		printError("usage: wcp switch <number|name|url> (wcp list hosts lists them)")
 		return 2
 	}
 	profiles, _, err := config.ListProfiles()
@@ -138,10 +138,12 @@ func pickProfile(profiles []config.Profile, arg string) (config.Profile, error) 
 	case 1:
 		return matches[0], nil
 	case 0:
-		return config.Profile{}, fmt.Errorf("no server matches %q (wcp hosts lists them)", arg)
+		return config.Profile{}, fmt.Errorf(
+			"no server matches %q (wcp list hosts lists them)", arg,
+		)
 	}
 	return config.Profile{}, fmt.Errorf(
-		"%q matches more than one server — use its number (wcp hosts)", arg,
+		"%q matches more than one server — use its number (wcp list hosts)", arg,
 	)
 }
 

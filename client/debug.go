@@ -12,8 +12,8 @@ import (
 )
 
 // debugUsage is wcp debug's usage text.
-const debugUsage = "usage: wcp debug [<time, e.g. 10m> | off | log [n] [-f]]; " +
-	"wcp log send sends the log"
+const debugUsage = "usage: wcp set debug <time, e.g. 10m> | wcp get debug | " +
+	"wcp clear debug; wcp get log prints the log and wcp send log sends it"
 
 // runDebug handles `wcp debug`: it turns step-by-step timing logs on
 // for a while, off, shows the state, or prints the log.
@@ -49,7 +49,7 @@ func runDebug(args []string) int {
 func runDebugOn(given, path string) int {
 	life, err := time.ParseDuration(given)
 	if err != nil || life <= 0 || life > rtlog.DebugMax {
-		printError("wcp debug takes a time up to 24h, such as 1m, 10m or 2h; " +
+		printError("wcp set debug takes a time up to 24h, such as 1m, 10m or 2h; " +
 			"got " + given)
 		return 2
 	}
@@ -59,7 +59,7 @@ func runDebugOn(given, path string) int {
 		return 1
 	}
 	printInfo(fmt.Sprintf("debug on until %s: every wcp command and the hotkey "+
-		"daemon log their steps to %s. wcp log shows them; wcp log send sends them.",
+		"daemon log their steps to %s. wcp get log shows them; wcp send log sends them.",
 		until.Format("15:04"), path))
 	return 0
 }
@@ -80,7 +80,7 @@ func runDebugLog(path string, args []string) int {
 		}
 	}
 	if _, err := os.Stat(path); err != nil && !follow {
-		printInfo("the debug log is empty; turn it on with wcp debug 10m")
+		printInfo("the debug log is empty; turn it on with wcp set debug 10m")
 		return 0
 	}
 	if err := rtlog.Tail(os.Stdout, path, lines, follow); err != nil {

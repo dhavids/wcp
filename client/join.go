@@ -37,7 +37,7 @@ func runAdd(args []string) int {
 		printError(err.Error())
 		return 2
 	}
-	usage := "usage: wcp add <username> [--port N] [--login] [--host <url>]"
+	usage := "usage: wcp add user <username> [--port N] [--login] [--host <url>]"
 	port, login, user := defaultServePort, false, ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -160,7 +160,7 @@ func runJoin(args []string) int {
 	}
 	printInfo(fmt.Sprintf("signed in as %s on %s", user, bundle.Host))
 	if signedInToSeveral() {
-		printInfo("Added. wcp hosts lists your servers.")
+		printInfo("Added. wcp list hosts lists your servers.")
 	}
 	if code := checkLogin(bundle.User, bundle.Token); code != 0 {
 		return code

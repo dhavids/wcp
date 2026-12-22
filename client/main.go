@@ -30,6 +30,8 @@ var commandWords = map[string]bool{
 	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
 	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
 	"post": true, "inbox": true, "request": true, "debug": true, "log": true,
+	"list": true, "keep": true, "open": true, "send": true, "drop": true,
+	"update": true, "uninstall": true,
 }
 
 func main() {
@@ -77,8 +79,24 @@ func dispatch(args []string) int {
 // runWcp is the full CLI's entry point once argv[0] has been resolved to
 // the default mode.
 func runWcp(args []string) int {
+	typed := strings.Join(args, "\x00")
+	args, form := route(args)
+	// a new form that routes to a flag has nothing to suggest
+	newForm := strings.Join(args, "\x00") != typed
+	suggestForm(form)
 	if len(args) > 0 {
 		switch args[0] {
+		case routeWcpc:
+			return rtlog.Track(
+				entryPoint(), "wcpc", args, func() int { return runWcpc(args[1:]) },
+			)
+		case routeWcpp:
+			return rtlog.Track(
+				entryPoint(), "wcpp", args, func() int { return runWcpp(args[1:]) },
+			)
+		case routeDraft:
+			full := len(args) > 1 && args[1] == "--full"
+			return showBuffer(full)
 		case "serve":
 			return runServe(args[1:])
 		case "add":
@@ -148,6 +166,9 @@ func runWcp(args []string) int {
 	if f.Version {
 		fmt.Println(version)
 		return 0
+	}
+	if form == "" && !newForm {
+		suggestForm(flagForm(f))
 	}
 	if f.Update {
 		return rtlog.Track(entryPoint(), "update", args, func() int {

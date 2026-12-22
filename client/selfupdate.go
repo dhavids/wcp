@@ -59,7 +59,7 @@ func selfUpdateFromRelease(installedReal string, beta bool) int {
 	// A beta is newer than the last release; a plain update keeps it
 	if compareVersions(version, tag) > 0 {
 		printInfo(fmt.Sprintf("This is %s, newer than the latest release %s. "+
-			"wcp --update --beta gets newer betas.", version, tag))
+			"wcp update beta gets newer betas.", version, tag))
 		return 0
 	}
 

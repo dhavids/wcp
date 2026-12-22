@@ -188,14 +188,14 @@ default; one command promotes `dev` into `main`, pushes both, then tags
   `docs`, `promote`, `push`, `release`) resume a run that failed
   partway through instead of replaying everything.
 
-`wcp --update` self-updates an end user's install the same way —
+`wcp update` self-updates an end user's install the same way —
 checks the latest release, verifies, swaps in place — no separate
-update script needed. `wcp --uninstall` reverses `install.sh`/
+update script needed. `wcp uninstall` reverses `install.sh`/
 `install.ps1`: removes `wcp` and the `wcpc`/`wcpp`/`wcpv` aliases
 from wherever they're installed. Also no separate script — unlike
 installing, nothing here needs network access.
 
-After swapping the binary, `--update` restarts what still runs the old
+After swapping the binary, `wcp update` restarts what still runs the old
 one: the hotkey daemon, and the server `wcp serve --install` set up
 (the systemd user unit; the Windows startup task, after checking this
 account may start it so the server is never left down; on macOS it
@@ -208,7 +208,7 @@ Windows), built with
 `-ldflags "-X main.version=<tag>"`, then:
 
 ```
-WCP_UPDATE_FROM=http://<host>:<port> wcp --update
+WCP_UPDATE_FROM=http://<host>:<port> wcp update
 ```
 
 Install the older build into its own folder first and put it at the
@@ -227,18 +227,18 @@ A beta is a pre-release tagged on `dev`; `main` is left alone:
   betas already tagged for it.
 - The release workflow marks it a pre-release and tags the image
   `:<tag>` and `:beta`, never `:latest`.
-- Plain installs and `wcp --update` use GitHub's latest release, which
+- Plain installs and `wcp update` use GitHub's latest release, which
   skips pre-releases, so only machines that ask get a beta:
 
 ```
-wcp --update --beta                       # newest release, betas included
+wcp update beta                           # newest release, betas included
 curl -fsSL <raw-url>/install.sh | bash -s -- --beta
 irm <raw-url>/install.ps1 -OutFile i.ps1; ./i.ps1 -Beta
 bash setup.sh --beta ...                  # server binary and image
 ```
 
 - A beta counts as newer than the release before it, so a plain
-  `wcp --update` keeps it; once the real release is out, a plain update
+  `wcp update` keeps it; once the real release is out, a plain update
   moves to it.
 
 ## 6. Final check
@@ -313,7 +313,7 @@ wcp <code>
 
 Once the basic round trip works on each, also exercise `wcpc`/`wcpp`/
 `wcpv` against the real OS clipboard, `wcp set hotkey all on`,
-and (once a real release exists) `wcp --update`/`wcp --uninstall`.
+and (once a real release exists) `wcp update`/`wcp uninstall`.
 
 This session has no shell access to any of these VMs — every command
 above is run by hand, with output/errors pasted back for debugging.

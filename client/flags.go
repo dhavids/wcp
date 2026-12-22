@@ -66,41 +66,66 @@ Usage:
   wcp . <code|url>               retrieve; errors on a miss
   wcp <code|url> -o <file>       retrieve and save under a chosen name
   wcp <user>/<code>              retrieve a wcp-host code someone else holds
-  wcp check [temp|perm|<day>]    list your codes by day, and today's day
-  wcp rm [-y] <code>...          delete your own codes (asks first for p codes)
-  wcp share <code>               share one of your codes: a new s code and key
-  wcp queue [send|drop <n|all>]  uploads waiting for an unreachable server
-  wcp post <user> <file|text>    send to another user's inbox, sealed for them
-  wcp inbox [<n> | rm <n>...]    list, open or delete what others sent you
-  wcp inbox keep <n> [-p]        move an inbox item to a temp or permanent code
-  wcp request [--note <text>] [--expires 24h] [--max 100mb]
-                                 a link anyone can use once to send you a
-                                 file, without a login; it lands in your inbox
-  wcp request list | rm <code>   your upload links, or close one
-  wcp hosts                      list the servers this device is signed in to
-  wcp switch <n|name|url>        use another of them (hotkeys follow)
-  wcp leave [n|name|url]         sign this device out of one
-  wcp serve [--install|--uninstall] [--host <ip>] [--port N]
-                                 host a server on this machine's tailnet IP,
-                                 or on --host; --install starts it with the
-                                 machine (admin shell on Windows, sudo on macOS)
-  wcp add <user> [--login]       on the server: create a user, print a join line
-  wcp admin users|reset|quota|retention|log   on the server: manage it
-  wcp join <line>                sign this device in with a join line
-  wcp invite                     print a join line for another of your devices
-  wcp invite --web               print a link that signs a browser in
-  wcp stop [server|client]       stop this machine's server, hotkey daemon,
-                                 or both
-  wcp debug <time>|off           log each command's steps with their times
-                                 for a while (e.g. 10m, at most 24h)
-  wcp log [n] [-f]               print the debug log (-f keeps printing)
-  wcp log send [-1 | all]        send the debug log (-1: the older one; all:
-                                 every wcp log, zipped) as a temp code
   wcpc [<file>]                  push the clipboard (text or an image), or a
                                  file, to your buffer
   wcpp | wcpv [<n> | <code>]     pull the buffer, an older push (2 to 5, or
                                  b2 to b5) or a code; wcpv puts text and
                                  images on the clipboard
+
+Commands: wcp <action> <kind> [args]; wcp <kind> <action> works too.
+  list codes [temp|perm|<day>]   your codes by day, and today's day number
+  list inbox | requests | hosts | queue
+                                 what others sent you, your upload links, the
+                                 servers this device is signed in to, uploads
+                                 waiting for an unreachable server
+  open inbox <n>                 open one thing others sent you
+  keep inbox <n> [-p]            move it to a temp (or permanent) code
+  rm code <code>... [-y]         delete your own codes (asks first for p
+                                 codes); wcp rm <code> works too
+  rm inbox <n>... | rm request <code>
+                                 delete from your inbox, or close a link
+  add request [--note <text>] [--expires 24h] [--max 100mb]
+                                 a link anyone can use once to send you
+                                 files, without a login; it lands in your inbox
+  add host <line>                sign this device in with a join line
+                                 (wcp join <line> works too)
+  add draft <text>               add text (or stdin, or the clipboard) to your
+                                 draft, to upload as one later
+  get draft [--full] | send draft | clear draft
+                                 show it, upload it as a code, or empty it
+  send buffer [<file>]           the same as wcpc
+  get buffer [<n> | <code>]      the same as wcpp
+  send queue | drop queue <n|all>
+                                 retry the waiting uploads now, or give up on them
+  set debug <time> | clear debug
+                                 log each command's steps with their times
+                                 for a while (e.g. 10m, at most 24h); get
+                                 debug says whether it is on
+  get log [n] [-f]               print the debug log (-f keeps printing)
+  send log [-1 | all]            send the debug log (-1: the older one; all:
+                                 every wcp log, zipped) as a temp code
+  share <code>                   share one of your codes: a new s code and key
+  post <user> <file|text>        send to another user's inbox, sealed for them
+  switch <n|name|url>            use another server you're signed in to
+                                 (hotkeys follow)
+  leave [n|name|url]             sign this device out of one
+  invite [--web]                 a join line for another of your devices, or a
+                                 link that signs a browser in
+  stop [server|client]           stop this machine's server, hotkey daemon,
+                                 or both
+  update [beta]                  self-update to the latest release (beta: the
+                                 newest test build); from a repo clone
+                                 (./wcp update), copies this build instead
+  uninstall                      remove wcp and the wcpc/wcpp/wcpv aliases
+
+On a server:
+  serve [--install|--uninstall] [--host <ip>] [--port N]
+                                 host a server on this machine's tailnet IP,
+                                 or on --host; --install starts it with the
+                                 machine (admin shell on Windows, sudo on macOS)
+  add user <name> [--login]      create a user, print a join line
+  list users                     the server's users
+  admin users|reset|quota|retention|log   manage it
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one
@@ -118,15 +143,7 @@ Options:
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
   -l, --link             print the full URL instead of the short code
   -f, --force            upload words that are short or look like a command
-  -a, --accumulate       append stdin, text or the clipboard to the buffer
-                         with nothing to append, shows the buffer instead
-  -s, --send             upload the accumulated buffer and clear it
-      --clear            empty the buffer without uploading
-      --full             with -a, show the whole buffer, not head and tail
-      --update           self-update to the latest release; from a repo
-                         clone (./wcp --update), copies this build instead
-      --update --beta    self-update to the newest beta (a test build)
-      --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
+      --full             with get draft, show all of it, not head and tail
   -v, --version          print this build's version
   -d, --download-dir <dir>  save a retrieved file here instead of the
                          default (created if missing; falls back to the
@@ -134,7 +151,7 @@ Options:
                          created)
   -h, --help             show this help
 
-Identity (no flags of their own):
+Settings (no options of their own):
   wcp set key [key]      store a key (20+ chars); with no value, generate one
   wcp get key            print the stored key
   wcp clear key          forget the stored key

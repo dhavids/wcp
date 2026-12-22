@@ -387,7 +387,7 @@ print_done() {
         echo "  curl -fsSL $url | bash"
     fi
     echo "Add a user (alice here), then sign their devices in with the line it prints:"
-    echo "  $wcp add alice --host $host"
+    echo "  $wcp add user alice --host $host"
     if [ "${ADOPTED:-}" = "1" ]; then
         echo "Devices already signed in to the moved server switch with:"
         echo "  wcp set host $host"

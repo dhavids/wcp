@@ -13,7 +13,7 @@ import (
 )
 
 // checkUsage is check's usage line.
-const checkUsage = "usage: wcp check [temp|perm|<day>] [all|range <a>-<b>]"
+const checkUsage = "usage: wcp list codes [temp|perm|<day>] [all|range <a>-<b>]"
 
 // runCheck handles `wcp check [temp|perm|<day>] [all|range <a>-<b>]` —
 // lists wcp-host entries, temp codes grouped by day, then the server's
