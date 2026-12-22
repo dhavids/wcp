@@ -57,8 +57,8 @@ func runPost(args []string) int {
 			return 1
 		}
 	}
-	if len(plain) > maxForceSize {
-		printError("that is over " + humanSize(maxForceSize) + ", the most wcp post sends")
+	if len(plain) > maxFileSize {
+		printError("that is over " + humanSize(maxFileSize) + ", the most wcp post sends")
 		return 1
 	}
 

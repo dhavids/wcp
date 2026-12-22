@@ -12,15 +12,17 @@ import (
 // Flags holds every parsed command-line option plus the leftover
 // positional arguments, mirroring the bash client's global flag set.
 type Flags struct {
-	Host        string
-	Copy        bool
-	NoCopy      bool
-	OutFile     string
-	KeyLen      int
-	Paste       bool
-	Help        bool
-	Encrypt     bool
-	Plain       bool
+	Host    string
+	Copy    bool
+	NoCopy  bool
+	OutFile string
+	KeyLen  int
+	Paste   bool
+	Help    bool
+	// Each uploads several files as a code each, not one zip
+	Each bool
+	// Unzip extracts a retrieved .zip into a folder beside it
+	Unzip       bool
 	Link        bool
 	Force       bool
 	Accumulate  bool
@@ -29,9 +31,11 @@ type Flags struct {
 	Full        bool
 	Update      bool
 	// Beta takes --update to the newest release, betas included
-	Beta        bool
-	Version     bool
-	Uninstall   bool
+	Beta      bool
+	Version   bool
+	Uninstall bool
+	// NoStoredKey encrypts with a throwaway key: a share is fetched by
+	// others, who never hold the stored key
 	NoStoredKey bool
 	Permanent   bool
 	Share       bool
@@ -53,6 +57,8 @@ also works as a clipboard across machines (wcpc/wcpp/wcpv).
 
 Usage:
   wcp <file>                     upload a file
+  wcp <file|folder>...           upload several as one zip code (-e: a code
+                                 each)
   wcp some words here            upload text
   echo text | wcp                upload stdin
   wcp                            read stdin; use this for MULTI-LINE text
@@ -98,8 +104,8 @@ Usage:
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one
-  -e, --encrypt          force client-side encryption
-  -u, --plain            force no encryption
+  -e, --each             with several files, a code for each, not one zip
+  -u, --unzip            extract a retrieved .zip into a folder beside it
   -p, --permanent        store permanently on the self-hosted backend
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
@@ -111,8 +117,7 @@ Options:
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
   -l, --link             print the full URL instead of the short code
-  -f, --force            encrypt a file of any type, up to 100 MB; upload
-                         words that are short or look like a command
+  -f, --force            upload words that are short or look like a command
   -a, --accumulate       append stdin, text or the clipboard to the buffer
                          with nothing to append, shows the buffer instead
   -s, --send             upload the accumulated buffer and clear it
@@ -123,7 +128,6 @@ Options:
       --update --beta    self-update to the newest beta (a test build)
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
   -v, --version          print this build's version
-  -z, --no-stored-key    ignore the stored key for this run
   -d, --download-dir <dir>  save a retrieved file here instead of the
                          default (created if missing; falls back to the
                          default and prints that path if it can't be
@@ -149,9 +153,6 @@ Identity (no flags of their own):
                          (off by default; needs your desktop session, so
                          not for SSH-only machines)
   wcp get keychain       say whether the keychain is on
-  wcp set crid <value>   store a <username>-<key> pair in one call
-  wcp get crid           print username and key as <username>-<key>
-  wcp clear crid         forget both username and key
   wcp set download-path <dir>   always save retrieved files here
   wcp get download-path         print the stored path (or the default)
   wcp clear download-path       forget it, back to the default
@@ -166,7 +167,7 @@ Identity (no flags of their own):
   wcp clear hotkey       reset every combo to its default
   wcp get history [n]    show the last n logged commands (default 5)
 
-Env: WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1
+Env: WCP_KEY_LEN, WCP_NO_COPY=1
 `
 
 // Public functions
@@ -176,7 +177,6 @@ Env: WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1
 // flag always wins over its matching env var.
 func ParseArgs(args []string) (*Flags, error) {
 	f := &Flags{
-		Plain:  os.Getenv("WCP_PLAIN") == "1",
 		NoCopy: os.Getenv("WCP_NO_COPY") == "1",
 		KeyLen: envInt("WCP_KEY_LEN", config.DefaultKeyLen),
 	}
@@ -240,10 +240,10 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.CodeToClipboard = true
 		case "-h", "--help":
 			f.Help = true
-		case "-e", "--encrypt":
-			f.Encrypt, f.Plain = true, false
-		case "-u", "--plain":
-			f.Encrypt, f.Plain = false, true
+		case "-e", "--each":
+			f.Each = true
+		case "-u", "--unzip":
+			f.Unzip = true
 		case "-p", "--permanent":
 			f.Permanent = true
 		case "-w", "--share":
@@ -274,9 +274,12 @@ func ParseArgs(args []string) (*Flags, error) {
 			// Internal: launched by the hotkey daemon's own autostart
 			// entry/process spawn, not a user-facing flag (not in Usage).
 			f.HotkeyDaemon = true
-		case "-z", "--no-stored-key":
-			f.NoStoredKey = true
 		default:
+			// Text that starts with a dash goes after --
+			if len(arg) > 1 && strings.HasPrefix(arg, "-") {
+				return nil, fmt.Errorf("%s is not a wcp option (see wcp -h); "+
+					"to upload it as text: wcp -- %s", arg, arg)
+			}
 			f.Args = append(f.Args, arg)
 		}
 		i++

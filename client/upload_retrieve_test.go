@@ -97,8 +97,8 @@ func TestUploadAndImplicitRetrieveViaCode(t *testing.T) {
 	withSandbox(t)
 	srv := fakeWcpHost(t)
 
-	f, _ := ParseArgs([]string{"-n", "-u", "--host", srv.URL})
-	emitted, exitCode := uploadText(f, "plain text payload", "")
+	f, _ := ParseArgs([]string{"-n", "--host", srv.URL})
+	emitted, exitCode := uploadText(f, "some text payload", "")
 	if exitCode != 0 {
 		t.Fatalf("uploadText exit = %d", exitCode)
 	}
@@ -117,7 +117,7 @@ func TestUploadEncryptedThenExplicitRetrieve(t *testing.T) {
 	withSandbox(t)
 	srv := fakeWcpHost(t)
 
-	f, _ := ParseArgs([]string{"-n", "-e", "--host", srv.URL})
+	f, _ := ParseArgs([]string{"-n", "--host", srv.URL})
 	emitted, exitCode := uploadText(f, "secret payload", "")
 	if exitCode != 0 {
 		t.Fatalf("uploadText exit = %d", exitCode)

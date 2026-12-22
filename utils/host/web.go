@@ -33,7 +33,9 @@ var webTypes = map[string]string{
 // webAssets are the files the page loads; its links to them carry a
 // hash of their contents, so a proxy or browser that keeps an old copy
 // never serves it to a newer page.
-var webAssets = []string{"app.js", "box.js", "crypto.js", "nacl.js", "style.css"}
+var webAssets = []string{
+	"app.js", "box.js", "crypto.js", "nacl.js", "style.css", "zip.js",
+}
 
 // pageHTML is index.html with its asset links versioned.
 var pageHTML = versionLinks()

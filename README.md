@@ -146,7 +146,8 @@ The server also serves a web page at its own address:
   signed-in device, open the link it prints, and choose a PIN. From then
   on the page lists your temporary and permanent files and your buffer,
   opens and shares them (for 24h, or once), and uploads text or files
-  (up to 100 MB). Five wrong PINs sign that browser out.
+  (up to 100 MB; pick several to send them as one zip, or a code each).
+  Five wrong PINs sign that browser out.
 
 ### Managing the server
 
@@ -296,10 +297,13 @@ wcp report.pdf                 # upload a file → alice/1a (kept a day)
 wcp some words here            # upload text
 journalctl -n 50 | wcp         # upload a command's output
 wcp -p notes.md                # keep it permanently → alice/p0
+wcp a.pdf b.jpg photos/        # several files and folders → one zip code
+wcp -e a.pdf b.jpg             # …or a code each
 wcp -w photo.jpg               # share with anyone: a code with its own key, and a browser link
 wcp --once photo.jpg           # a share that works for one download, then is gone
 
 wcp 1a                         # fetch your own code (files go to Downloads, or ~/wcp)
+wcp -u 1b                      # fetch a zip and extract it into a folder
 wcp alice/s4kq9z-<key>         # fetch a share someone sent you
 wcp check                      # list your codes by day, and today's day number
 wcp rm 3b p2                   # delete codes (asks first for permanent ones)
@@ -322,12 +326,13 @@ wcp inbox keep 1               # move it to a temp code (-p for permanent)
 To get a file from someone who doesn't use wcp:
 
 ```
-wcp request --note "the invoice"   # prints a link; they open it, pick a file, send
+wcp request --note "the invoice"   # prints a link; they open it, pick files, send
 wcp request list                   # your links and whether they were used
 ```
 
 The link works once, for 24 hours unless `--expires` says otherwise, and
-needs no login. What they send lands in `wcp inbox`. Your web page has a
+needs no login. Several files arrive as one zip. What they send lands
+in `wcp inbox`. Your web page has a
 "Request a file" box that does the same, and an Inbox list with Open,
 Keep and Delete.
 

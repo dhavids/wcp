@@ -16,20 +16,18 @@ import (
 	"wcp/utils/config"
 )
 
-// uploadConfig is the per-run encryption and storage configuration,
-// resolved once from flags, the stored key and env vars.
+// uploadConfig is the per-run key and storage configuration, resolved
+// once from flags and the stored key. Every upload is encrypted.
 type uploadConfig struct {
 	storedKey string
-	encrypt   bool
 	// wcpMode is "temp", "permanent", "web", "once" or "buffer".
 	wcpMode string
 	// name is the uploaded file's name, "" for text
 	name string
 }
 
-// resolveUploadConfig validates flag combinations, picks the storage mode
-// and decides whether this upload is encrypted: -u (plain) wins, then -e,
-// otherwise everything is encrypted.
+// resolveUploadConfig validates flag combinations and picks the storage
+// mode and the key.
 func resolveUploadConfig(f *Flags) (uploadConfig, error) {
 	if f.KeyLen < 12 || f.KeyLen > 64 {
 		return uploadConfig{}, fmt.Errorf(
@@ -64,7 +62,6 @@ func resolveUploadConfig(f *Flags) (uploadConfig, error) {
 
 	return uploadConfig{
 		storedKey: storedKey,
-		encrypt:   !f.Plain,
 		wcpMode:   wcpMode,
 	}, nil
 }
@@ -76,8 +73,7 @@ func uploadText(f *Flags, text string, _ string) (string, int) {
 	return runUpload(f, strings.NewReader(text), "paste.txt", "")
 }
 
-// uploadFile uploads a real file from disk, applying the encrypted-size
-// ceiling (MAX_ENC_SIZE, raised to MAX_FORCE_SIZE by -f) and prefixing
+// uploadFile uploads a real file from disk, up to maxFileSize, prefixing
 // the wcp-name header so retrieval restores the original filename.
 func uploadFile(f *Flags, path string) int {
 	info, err := os.Stat(path)
@@ -92,17 +88,9 @@ func uploadFile(f *Flags, path string) int {
 		return 1
 	}
 
-	size := info.Size()
-	if cfg.encrypt && size > maxEncSize && !f.Force {
-		printError(fmt.Sprintf(
-			"%s is over the %s encrypted limit — pass -f to raise it to %s, "+
-				"or -u to upload it unencrypted",
-			humanSize(int(size)), humanSize(maxEncSize), humanSize(maxForceSize)))
-		return 1
-	}
-	if cfg.encrypt && size > maxForceSize {
-		printError(fmt.Sprintf("-f cannot encrypt it - %s is over the %s encrypted limit",
-			humanSize(int(size)), humanSize(maxForceSize)))
+	if size := info.Size(); size > maxFileSize {
+		printError(fmt.Sprintf("%s is %s, over the %s limit",
+			path, humanSize(int(size)), humanSize(maxFileSize)))
 		return 1
 	}
 
@@ -130,17 +118,9 @@ func uploadBytes(f *Flags, data []byte, name string) int {
 		printError(err.Error())
 		return 1
 	}
-	size := len(data)
-	if cfg.encrypt && size > maxEncSize && !f.Force {
-		printError(fmt.Sprintf(
-			"%s is %s, over the %s encrypted limit — pass -f to raise it to %s, "+
-				"or -u to upload it unencrypted",
-			name, humanSize(size), humanSize(maxEncSize), humanSize(maxForceSize)))
-		return 1
-	}
-	if cfg.encrypt && size > maxForceSize {
-		printError(fmt.Sprintf("-f cannot encrypt it - %s is over the %s encrypted limit",
-			humanSize(size), humanSize(maxForceSize)))
+	if size := len(data); size > maxFileSize {
+		printError(fmt.Sprintf("%s is %s, over the %s limit",
+			name, humanSize(size), humanSize(maxFileSize)))
 		return 1
 	}
 	emitted, exitCode := runUploadWithConfig(f, cfg, bytes.NewReader(data), name, name)
@@ -171,8 +151,8 @@ func pushClipboardToWcpHostBuffer(f *Flags) int {
 	if err != nil || text == "" {
 		// No text: a screenshot or copied picture goes up as a PNG file
 		image, imageErr := clipboard.PasteImage()
-		if len(image) > maxForceSize {
-			printError("wcpc: the clipboard image is over " + humanSize(maxForceSize))
+		if len(image) > maxFileSize {
+			printError("wcpc: the clipboard image is over " + humanSize(maxFileSize))
 			return 1
 		}
 		if len(image) > 0 {
@@ -197,8 +177,8 @@ func pushClipboardToWcpHostBuffer(f *Flags) int {
 // Buffer pushes skip the -f limit for encrypted files: the 30s buffer
 // limit already stops anything too large to arrive quickly.
 func pushFileToBuffer(f *Flags, path string) int {
-	if info, err := os.Stat(path); err == nil && info.Size() > maxForceSize {
-		printError(fmt.Sprintf("wcpc: %s is over %s", path, humanSize(maxForceSize)))
+	if info, err := os.Stat(path); err == nil && info.Size() > maxFileSize {
+		printError(fmt.Sprintf("wcpc: %s is over %s", path, humanSize(maxFileSize)))
 		return 1
 	}
 	file, err := os.Open(path)
@@ -221,9 +201,9 @@ func pushToBuffer(f *Flags, data io.Reader, name, fileName string) int {
 	}
 	cfg.wcpMode = "buffer"
 	// A buffer push prints no code, so a throwaway key would be lost
-	if cfg.encrypt && cfg.storedKey == "" {
+	if cfg.storedKey == "" {
 		printError("wcpc needs a stored key, shared by every machine that reads " +
-			"the buffer — run wcp set key (or pass -u to push it unencrypted)")
+			"the buffer — run wcp set key")
 		return 1
 	}
 
@@ -254,40 +234,31 @@ func runUploadWithConfig(
 		return "", 1
 	}
 
-	key := cfg.storedKey
-	emitKey := ""
-	body := raw
-	if cfg.encrypt {
-		// Only an encrypted upload needs its filename smuggled inside
-		// the plaintext (as a wcp-name header) — the server can't see
-		// it otherwise. A plain upload keeps its real multipart
-		// filename and Content-Type, so retrieval doesn't need this.
-		plaintext := raw
-		if wcpName != "" {
-			plaintext = append([]byte("wcp-name:"+wcpName+"\n"), raw...)
-		}
-		if key == "" {
-			key, err = config.GenKey(f.KeyLen)
-			if err != nil {
-				printError(err.Error())
-				return "", 1
-			}
-			emitKey = key
-		}
-		encoded, err := cipher.Encrypt(plaintext, key)
+	// The filename travels inside the plaintext as a wcp-name header,
+	// which the server can't read
+	plaintext := raw
+	if wcpName != "" {
+		plaintext = append([]byte("wcp-name:"+wcpName+"\n"), raw...)
+	}
+	key, emitKey := cfg.storedKey, ""
+	if key == "" {
+		key, err = config.GenKey(f.KeyLen)
 		if err != nil {
 			printError(err.Error())
 			return "", 1
 		}
-		body = []byte(encoded)
+		emitKey = key
 	}
+	encoded, err := cipher.Encrypt(plaintext, key)
+	if err != nil {
+		printError(err.Error())
+		return "", 1
+	}
+	body := []byte(encoded)
 
-	// An encrypted upload's name travels only in its encrypted label
+	// The name the server sees is only in the encrypted label
 	cfg.name = wcpName
-	label := ""
-	if cfg.encrypt {
-		uploadFilename, label = "", sealLabel(raw, wcpName)
-	}
+	uploadFilename, label := "", sealLabel(raw, wcpName)
 
 	limit := backend.UploadMaxTime
 	if cfg.wcpMode == "buffer" {
@@ -429,8 +400,9 @@ func maybeCopy(f *Flags, text string) {
 }
 
 const (
-	maxEncSize   = 1048576
-	maxForceSize = 104857600
+	// maxFileSize caps one upload; through Cloudflare's tunnel the
+	// public route allows less (publicUploadLimit)
+	maxFileSize = 104857600
 	// maxCodeToClipboard caps what -x puts on the clipboard from a code
 	maxCodeToClipboard = 10485760
 )

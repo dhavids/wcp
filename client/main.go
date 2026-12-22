@@ -312,6 +312,8 @@ func doUpload(f *Flags) int {
 	switch {
 	case len(f.Args) == 0:
 		return uploadFromStdin(f)
+	case isBundle(f.Args):
+		return uploadBundle(f, f.Args)
 	case fileExists(joined):
 		return uploadFile(f, joined)
 	default:

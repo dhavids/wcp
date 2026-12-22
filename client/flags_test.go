@@ -15,14 +15,13 @@ func TestParseArgsInlineEquals(t *testing.T) {
 	}
 }
 
-func TestParseArgsEncryptPlainLastWins(t *testing.T) {
-	t.Setenv("WCP_PLAIN", "1")
-	f, err := ParseArgs([]string{"-e"})
+func TestParseArgsEachUnzip(t *testing.T) {
+	f, err := ParseArgs([]string{"-e", "-u"})
 	if err != nil {
 		t.Fatalf("ParseArgs: %v", err)
 	}
-	if f.Plain {
-		t.Error("-e should override WCP_PLAIN=1")
+	if !f.Each || !f.Unzip {
+		t.Errorf("Each = %v, Unzip = %v, want both set", f.Each, f.Unzip)
 	}
 }
 

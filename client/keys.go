@@ -11,7 +11,7 @@ import (
 
 // verbTargets lists the identity/state nouns `wcp get/set/clear` accept.
 var verbTargets = map[string]bool{
-	"key": true, "user": true, "crid": true, "hotkey": true,
+	"key": true, "user": true, "hotkey": true,
 	"download-path": true, "host": true, "token": true, "keychain": true,
 }
 
@@ -27,7 +27,7 @@ func verbTargetList() string {
 }
 
 // isVerbCommand reports whether args looks like `wcp get|set|clear
-// key|user|crid|hotkey ...` or `wcp get history [n]` — checked before
+// key|user|hotkey ...` or `wcp get history [n]` — checked before
 // flag parsing, since these verbs take no flags of their own.
 func isVerbCommand(args []string) bool {
 	if len(args) < 2 {
@@ -49,8 +49,8 @@ func isVerbCommand(args []string) bool {
 func runVerb(args []string) int {
 	verb, target, rest := args[0], args[1], args[2:]
 	cmd := verb + " " + target
-	// Keep secrets passed to `set key|crid|token` out of history.log
-	secret := target == "key" || target == "crid" || target == "token"
+	// Keep secrets passed to `set key|token` out of history.log
+	secret := target == "key" || target == "token"
 	if verb == "set" && secret && len(rest) > 0 {
 		args = []string{verb, target, "<hidden>"}
 	}
@@ -67,10 +67,6 @@ func runVerb(args []string) int {
 	case "user":
 		return rtlog.Track(
 			entryPoint(), cmd, args, func() int { return runUserVerb(verb, rest) },
-		)
-	case "crid":
-		return rtlog.Track(
-			entryPoint(), cmd, args, func() int { return runCridVerb(verb, rest) },
 		)
 	case "hotkey":
 		return rtlog.Track(
@@ -176,29 +172,6 @@ func runUserVerb(verb string, rest []string) int {
 			return 1
 		}
 		return doClearUser()
-	}
-}
-
-func runCridVerb(verb string, rest []string) int {
-	switch verb {
-	case "set":
-		if len(rest) != 1 {
-			printError("set crid needs exactly one <username>-<key> value")
-			return 1
-		}
-		return doSetCrid(rest[0])
-	case "get":
-		if len(rest) > 0 {
-			printError("get crid takes no arguments")
-			return 1
-		}
-		return doGetCrid()
-	default:
-		if len(rest) > 0 {
-			printError("clear crid takes no arguments")
-			return 1
-		}
-		return doClearCrid()
 	}
 }
 
@@ -322,98 +295,4 @@ func doClearUser() int {
 		printInfo("no user was set")
 	}
 	return 0
-}
-
-func doGetCrid() int {
-	user, err := config.ReadStoredUser()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	key, err := config.ReadStoredKey()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if user == "" || key == "" {
-		printError(
-			"crid needs both a user and a key set — see wcp get user / wcp get key",
-		)
-		return 1
-	}
-	fmt.Println(formatCrid(user, key))
-	return 0
-}
-
-// doSetCrid consumes a `<username>-<key>` string as printed by `get
-// crid` on another machine, storing both in one call.
-func doSetCrid(value string) int {
-	username, key, err := parseCrid(value)
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if err := config.ValidateUsername(username); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if err := config.WriteStoredUser(username); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if err := config.WriteStoredKey(key); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	printInfo(
-		"user and key stored (user not yet verified against a server — none deployed)",
-	)
-	return 0
-}
-
-func doClearCrid() int {
-	hadUser, err := config.HasStoredUser()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	hadKey, err := config.HasStoredKey()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if err := config.DeleteStoredUser(); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if err := config.DeleteStoredKey(); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if hadUser || hadKey {
-		printInfo("crid cleared")
-	} else {
-		printInfo("no crid was set")
-	}
-	return 0
-}
-
-// formatCrid joins username and key the way doGetCrid prints them and
-// doSetCrid/parseCrid expect to read them back.
-func formatCrid(username, key string) string {
-	return username + "-" + key
-}
-
-// parseCrid splits a `<username>-<key>` string. Keys always start with
-// a literal "A" (config.GenKey prepends it), so it looks for the first
-// "-A" rather than the first "-" — a username can't produce that exact
-// sequence itself, since its charset excludes dashes and uppercase.
-func parseCrid(value string) (username, key string, err error) {
-	i := strings.Index(value, "-A")
-	if i < 0 {
-		return "", "", fmt.Errorf(
-			"crid: expected <username>-<key> (key starting with A), got %q", value,
-		)
-	}
-	return value[:i], value[i+1:], nil
 }

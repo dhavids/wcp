@@ -10,6 +10,8 @@ also works as a clipboard across machines (wcpc/wcpp/wcpv).
 
 Usage:
   wcp <file>                     upload a file
+  wcp <file|folder>...           upload several as one zip code (-e: a code
+                                 each)
   wcp some words here            upload text
   echo text | wcp                upload stdin
   wcp                            read stdin; use this for MULTI-LINE text
@@ -55,8 +57,8 @@ Usage:
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one
-  -e, --encrypt          force client-side encryption
-  -u, --plain            force no encryption
+  -e, --each             with several files, a code for each, not one zip
+  -u, --unzip            extract a retrieved .zip into a folder beside it
   -p, --permanent        store permanently on the self-hosted backend
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
@@ -68,8 +70,7 @@ Options:
   -n, --no-copy          do not copy the code to the clipboard
   -k, --key-len <n>      encryption key length, 12 to 64 (default 12)
   -l, --link             print the full URL instead of the short code
-  -f, --force            encrypt a file of any type, up to 100 MB; upload
-                         words that are short or look like a command
+  -f, --force            upload words that are short or look like a command
   -a, --accumulate       append stdin, text or the clipboard to the buffer
                          with nothing to append, shows the buffer instead
   -s, --send             upload the accumulated buffer and clear it
@@ -80,7 +81,6 @@ Options:
       --update --beta    self-update to the newest beta (a test build)
       --uninstall        remove wcp and the wcpc/wcpp/wcpv aliases from PATH
   -v, --version          print this build's version
-  -z, --no-stored-key    ignore the stored key for this run
   -d, --download-dir <dir>  save a retrieved file here instead of the
                          default (created if missing; falls back to the
                          default and prints that path if it can't be
@@ -106,9 +106,6 @@ Identity (no flags of their own):
                          (off by default; needs your desktop session, so
                          not for SSH-only machines)
   wcp get keychain       say whether the keychain is on
-  wcp set crid <value>   store a <username>-<key> pair in one call
-  wcp get crid           print username and key as <username>-<key>
-  wcp clear crid         forget both username and key
   wcp set download-path <dir>   always save retrieved files here
   wcp get download-path         print the stored path (or the default)
   wcp clear download-path       forget it, back to the default
@@ -123,6 +120,6 @@ Identity (no flags of their own):
   wcp clear hotkey       reset every combo to its default
   wcp get history [n]    show the last n logged commands (default 5)
 
-Env: WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1
+Env: WCP_KEY_LEN, WCP_NO_COPY=1
 ```
 <!-- END GENERATED: wcp -h -->

@@ -138,11 +138,9 @@ func zipLogs(zipPath string, paths []string) (int, error) {
 	return added, archive.Close()
 }
 
-// logFlags are the upload settings for a log: the defaults, always
-// encrypted, whatever WCP_PLAIN says.
+// logFlags are the upload settings for a log: the defaults.
 func logFlags() *Flags {
 	f, _ := ParseArgs(nil)
-	f.Plain = false
 	return f
 }
 

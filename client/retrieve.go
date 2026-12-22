@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -205,6 +206,9 @@ func emitPlaintext(f *Flags, plaintext []byte, overrideOut string, sink outputSi
 		printError(err.Error())
 		return 1
 	}
+	if f.Unzip {
+		return unzipSaved(savedPath)
+	}
 	printInfo(savedPath)
 	if f.ToClipboard && bytes.HasPrefix(data, pngMagic) {
 		if err := clipboard.CopyImage(data); err != nil {
@@ -214,6 +218,27 @@ func emitPlaintext(f *Flags, plaintext []byte, overrideOut string, sink outputSi
 			printInfo("image copied to clipboard")
 		}
 	}
+	return 0
+}
+
+// unzipSaved extracts a saved .zip beside it and removes the zip; any
+// other file stays as it is, with a warning.
+func unzipSaved(path string) int {
+	if !strings.EqualFold(filepath.Ext(path), ".zip") {
+		printInfo(path)
+		printWarn("--unzip: not a .zip, saved as it is")
+		return 0
+	}
+	dir, err := unzipBeside(path)
+	if err != nil {
+		printInfo(path)
+		printError(err.Error())
+		return 1
+	}
+	if err := os.Remove(path); err != nil {
+		printWarn("unzipped, but could not remove " + path)
+	}
+	printInfo(dir)
 	return 0
 }
 

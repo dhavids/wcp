@@ -851,51 +851,107 @@
     return (await resp.text()).trim();
   }
 
+  // pickedSize is what the picked files come to as one upload, or with
+  // each set the largest of them
+  function pickedSize(files, each) {
+    const sizes = files.map((file) => file.size);
+    return each ? Math.max(...sizes) : sizes.reduce((sum, size) => sum + size, 0);
+  }
+
+  // pickedFile reads the picked files as one: the file itself, or with
+  // several, a zip of them named after how many there are
+  async function pickedFile(files, status) {
+    const entries = [];
+    for (const file of files) {
+      status.textContent = "Reading " + file.name + "…";
+      entries.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()),
+        date: new Date(file.lastModified) });
+    }
+    if (entries.length === 1) return entries[0];
+    status.textContent = "Zipping " + entries.length + " files…";
+    await pause();
+    return { name: entries.length + "-files.zip", bytes: WcpZip.build(entries) };
+  }
+
+  // namedPlain puts the wcp-name header that tells wcp the file's name
+  // in front of its bytes
+  function namedPlain(name, bytes) {
+    const head = encoder.encode("wcp-name:" + name + "\n");
+    const plain = new Uint8Array(head.length + bytes.length);
+    plain.set(head);
+    plain.set(bytes, head.length);
+    return plain;
+  }
+
+  // showBundle offers a zip or a code each once more than one file is
+  // picked
+  function showBundle() {
+    $("upload-bundle").hidden = $("upload-file").files.length < 2;
+  }
+
   async function upload(event) {
     event.preventDefault();
     fail("upload-error", "");
     const status = $("upload-status");
-    const file = $("upload-file").files[0];
+    const files = Array.from($("upload-file").files);
     const text = $("upload-text").value;
     const mode = $("upload-mode").value;
-    if (!file && !text) {
+    const each = files.length > 1 && $("upload-bundle").value === "each";
+    if (!files.length && !text) {
       fail("upload-error", "Type some text or pick a file first.");
       return;
     }
-
-    let plain, label;
-    if (file) {
-      if (file.size > MAX_UPLOAD) {
-        fail("upload-error", "That file is over " + humanSize(MAX_UPLOAD) +
-          ", the most this page encrypts. Use wcp itself for larger files.");
-        return;
-      }
-      status.textContent = "Reading " + file.name + "…";
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const head = encoder.encode("wcp-name:" + file.name + "\n");
-      plain = new Uint8Array(head.length + bytes.length);
-      plain.set(head);
-      plain.set(bytes, head.length);
-      label = sealLabel("name", bytes.length, file.name);
-    } else {
-      plain = encoder.encode(text);
-      label = sealLabel("text", plain.length, preview(text));
-    }
-
-    status.textContent = "Encrypting…";
-    await pause();
-    try {
-      const code = await saveUpload(plain, label, mode, () => {
-        status.textContent = "Uploading…";
-      });
-      status.textContent = code === "buffer" ? "Saved to your buffer." :
-        "Saved as " + pageUser + "/" + code + ".";
-    } catch (err) {
-      status.textContent = "";
-      fail("upload-error", err.message);
+    if (each && mode === "buffer") {
+      fail("upload-error", "The buffer holds one upload: pick One code (zip).");
       return;
     }
+    if (files.length && pickedSize(files, each) > MAX_UPLOAD) {
+      fail("upload-error", (files.length === 1 ? "That file is" : each ?
+        "One of the files is" : "Together they come to") + " over " +
+        humanSize(MAX_UPLOAD) + ", the most this page encrypts. " +
+        (files.length > 1 && !each ? "Pick A code each, or use" : "Use") +
+        " wcp itself for larger files.");
+      return;
+    }
+
+    // Each job reads and labels one upload when its turn comes
+    const jobs = [];
+    if (!files.length) {
+      const plain = encoder.encode(text);
+      jobs.push(async () => ({ plain, label: sealLabel("text", plain.length,
+        preview(text)) }));
+    } else {
+      for (const group of each ? files.map((file) => [file]) : [files]) {
+        jobs.push(async () => {
+          const file = await pickedFile(group, status);
+          return { plain: namedPlain(file.name, file.bytes),
+            label: sealLabel("name", file.bytes.length, file.name) };
+        });
+      }
+    }
+
+    const codes = [];
+    try {
+      for (const [i, job] of jobs.entries()) {
+        const { plain, label } = await job();
+        const of = jobs.length > 1 ? " " + (i + 1) + " of " + jobs.length : "";
+        status.textContent = "Encrypting" + of + "…";
+        await pause();
+        codes.push(await saveUpload(plain, label, mode, () => {
+          status.textContent = "Uploading" + of + "…";
+        }));
+      }
+    } catch (err) {
+      status.textContent = codes.length ? "Saved " + codes.length + " before it " +
+        "stopped." : "";
+      fail("upload-error", err.message);
+      refresh();
+      return;
+    }
+    status.textContent = codes[0] === "buffer" ? "Saved to your buffer." :
+      "Saved as " + codes.map((code) => pageUser + "/" + code).join(", ") + ".";
     $("upload-form").reset();
+    showBundle();
     refresh();
   }
 
@@ -947,6 +1003,7 @@
       if (confirm("Sign this browser out?")) signedOut("");
     };
     $("upload-form").onsubmit = upload;
+    $("upload-file").onchange = showBundle;
     $("ask-form").onsubmit = makeUploadLink;
     $("viewer-close").onclick = closeViewer;
     $("lock").onclick = () => location.reload();
@@ -1009,27 +1066,25 @@
     event.preventDefault();
     fail("request-error", "");
     const status = $("request-status");
-    const file = $("request-file").files[0];
+    const files = Array.from($("request-file").files);
     const text = $("request-text").value;
-    if (!file && !text) {
+    if (!files.length && !text) {
       fail("request-error", "Pick a file or type some text first.");
       return;
     }
     const limit = Math.min(info.max_bytes, MAX_UPLOAD);
-    if (file && file.size > limit) {
-      fail("request-error", "That file is over " + humanSize(limit) + ".");
+    if (files.length && pickedSize(files, false) > limit) {
+      fail("request-error", (files.length > 1 ? "Together they come to" :
+        "That file is") + " over " + humanSize(limit) + ".");
       return;
     }
 
+    // The link works once, so several files go as one zip
     let plain, label;
-    if (file) {
-      status.textContent = "Reading " + file.name + "…";
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const head = encoder.encode("wcp-name:" + file.name + "\n");
-      plain = new Uint8Array(head.length + bytes.length);
-      plain.set(head);
-      plain.set(bytes, head.length);
-      label = "name:" + bytes.length + ":" + file.name;
+    if (files.length) {
+      const file = await pickedFile(files, status);
+      plain = namedPlain(file.name, file.bytes);
+      label = "name:" + file.bytes.length + ":" + file.name;
     } else {
       plain = encoder.encode(text);
       label = "text:" + plain.length + ":" + preview(text);

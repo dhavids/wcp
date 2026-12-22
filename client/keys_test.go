@@ -20,7 +20,7 @@ func TestIsVerbCommand(t *testing.T) {
 		want bool
 	}{
 		{[]string{"set", "key", "abc"}, true},
-		{[]string{"get", "crid"}, true},
+		{[]string{"get", "crid"}, false},
 		{[]string{"clear", "user"}, true},
 		{[]string{"set", "hotkey", "copy"}, true},
 		{[]string{"get", "history"}, true},
@@ -34,22 +34,6 @@ func TestIsVerbCommand(t *testing.T) {
 		if got := isVerbCommand(c.args); got != c.want {
 			t.Errorf("isVerbCommand(%v) = %v, want %v", c.args, got, c.want)
 		}
-	}
-}
-
-func TestParseCridRoundTrip(t *testing.T) {
-	username, key, err := parseCrid(formatCrid("dhavid", "Akeyvalueabc123456789"))
-	if err != nil {
-		t.Fatalf("parseCrid: %v", err)
-	}
-	if username != "dhavid" || key != "Akeyvalueabc123456789" {
-		t.Errorf("parseCrid() = (%q, %q)", username, key)
-	}
-}
-
-func TestParseCridRejectsMissingKeyPrefix(t *testing.T) {
-	if _, _, err := parseCrid("dhavid-notakey"); err == nil {
-		t.Error("parseCrid should reject a value whose key half doesn't start with A")
 	}
 }
 
@@ -69,30 +53,6 @@ func TestSetGetClearKeyVerbs(t *testing.T) {
 	}
 	if got, _ := config.ReadStoredKey(); got != "" {
 		t.Errorf("after clear, stored key = %q, want empty", got)
-	}
-}
-
-func TestSetGetClearCridVerbs(t *testing.T) {
-	sandboxIdentity(t)
-
-	crid := formatCrid("dhavid_s", "A"+mustGenKey(t, 20))
-	if code := runVerb([]string{"set", "crid", crid}); code != 0 {
-		t.Fatalf("set crid exit = %d", code)
-	}
-
-	user, _ := config.ReadStoredUser()
-	if user != "dhavid_s" {
-		t.Errorf("stored user = %q, want dhavid_s", user)
-	}
-
-	if code := runVerb([]string{"clear", "crid"}); code != 0 {
-		t.Fatalf("clear crid exit = %d", code)
-	}
-	if gotUser, _ := config.ReadStoredUser(); gotUser != "" {
-		t.Errorf("after clear crid, user = %q, want empty", gotUser)
-	}
-	if gotKey, _ := config.ReadStoredKey(); gotKey != "" {
-		t.Errorf("after clear crid, key = %q, want empty", gotKey)
 	}
 }
 

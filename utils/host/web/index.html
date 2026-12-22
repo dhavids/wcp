@@ -9,6 +9,7 @@
 <script src="/crypto.js" defer></script>
 <script src="/nacl.js" defer></script>
 <script src="/box.js" defer></script>
+<script src="/zip.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -38,11 +39,11 @@
     <h2>Send a file to <span class="who"></span></h2>
     <p id="request-note" class="note" hidden></p>
     <form id="request-form" class="panel" hidden>
-      <label for="request-text">Pick a file, or type some text</label>
+      <label for="request-text">Pick files, or type some text</label>
       <p class="hint" id="request-limits"></p>
       <textarea id="request-text" rows="3" spellcheck="false"></textarea>
       <div class="row">
-        <input id="request-file" type="file">
+        <input id="request-file" type="file" multiple>
         <button type="submit">Send</button>
       </div>
       <p id="request-status" class="hint"></p>
@@ -94,10 +95,14 @@
 
     <form id="upload-form" class="panel">
       <label for="upload-text">Upload</label>
-      <p class="hint">Type or paste text, or pick a file.</p>
+      <p class="hint">Type or paste text, or pick files.</p>
       <textarea id="upload-text" rows="3" spellcheck="false"></textarea>
       <div class="row">
-        <input id="upload-file" type="file">
+        <input id="upload-file" type="file" multiple>
+        <select id="upload-bundle" hidden>
+          <option value="zip">One code (zip)</option>
+          <option value="each">A code each</option>
+        </select>
         <select id="upload-mode">
           <option value="temp">Temporary</option>
           <option value="permanent">Permanent</option>
