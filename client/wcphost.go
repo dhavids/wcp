@@ -11,23 +11,10 @@ import (
 	"wcp/utils/config"
 )
 
-// resolveWcpHost picks the wcp-host endpoint to talk to: --host wins,
-// else the stored default (`wcp set host <url>`), else an error.
-func resolveWcpHost(f *Flags) (string, error) {
-	if f.Host != "" {
-		return f.Host, nil
-	}
-	stored, err := config.ReadStoredHost()
-	if err != nil {
-		return "", err
-	}
-	if stored == "" {
-		return "", fmt.Errorf(
-			"no wcp-host endpoint configured — pass --host or run wcp set host <url>",
-		)
-	}
-	return stored, nil
-}
+// errNoHost is the error for a device with no server to talk to.
+var errNoHost = errors.New(
+	"no wcp-host endpoint configured — pass --host or run wcp set host <url>",
+)
 
 // requireStoredUser returns the locally stored username, erroring if
 // none is set — every wcp-host operation needs one, there's no
@@ -193,6 +180,7 @@ func doSetHost(url string) int {
 	}
 	if old != "" && old != url {
 		retargetQueue(old, url)
+		config.DeleteStoredRoutes()
 	}
 	printInfo("host set to " + url)
 	return 0
@@ -222,6 +210,7 @@ func doClearHost() int {
 		printError(err.Error())
 		return 1
 	}
+	config.DeleteStoredRoutes()
 	if existed {
 		printInfo("host cleared")
 	} else {

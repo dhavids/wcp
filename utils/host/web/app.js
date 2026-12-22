@@ -10,7 +10,7 @@
   const MAX_UPLOAD = 100 * 1024 * 1024;
   const PREVIEW_LEN = 25;
   // SHOWN_ROWS is how many entries a list shows before its "Show all"
-  const SHOWN_ROWS = 6;
+  const SHOWN_ROWS = 3;
   // expanded holds the ids of the lists showing all their entries
   const expanded = new Set();
   // openedButton is the Open button of the entry shown, if any
@@ -20,6 +20,8 @@
   // while unlocked
   let pageUser = "";
   let login = null;
+  // inboxPair is the inbox key pair, opened once per unlock
+  let inboxPair = null;
 
   function show(view) {
     for (const el of document.querySelectorAll("[data-view]")) el.hidden = el.id !== view;
@@ -180,11 +182,16 @@
 
     status.textContent = "Fetching " + user + "/" + code + "…";
     let bytes;
+    let once = false;
     try {
       const resp = await request("/" + encodeURIComponent(user) + "/" + code);
       if (resp.status === 404) throw new Error("No such share. It may have expired.");
+      if (resp.status === 410) {
+        throw new Error("This link worked for one download, and it has been used.");
+      }
       if (!resp.ok) throw new Error(await errorText(resp));
       bytes = new Uint8Array(await resp.arrayBuffer());
+      once = resp.headers.get("X-Wcp-Once") === "1";
     } catch (err) {
       status.textContent = "";
       fail("share-error", err.message);
@@ -195,6 +202,11 @@
     await pause();
     try {
       render($("share-result"), unseal(bytes, key), code);
+      if (once) {
+        $("share-status").textContent = "This link worked once and is now used up: " +
+          "save what you need before leaving the page.";
+        return;
+      }
     } catch (err) {
       fail("share-error",
         "This key does not open the share. Check you copied all of it.");
@@ -210,6 +222,7 @@
   function signedOut(message) {
     localStorage.removeItem(storageKey(pageUser));
     login = null;
+    inboxPair = null;
     showSignin();
     fail("signin-error", message);
   }
@@ -368,11 +381,193 @@
       }));
       fill($("list-temp"), temp);
       fill($("list-perm"), perm);
-      fill($("list-buffer"),
-        [{ code: "buffer", filename: "your last push", uploaded_at: "" }]);
+      fillBuffer(await bufferRows(base));
+      fillInbox(await inboxRows(base));
     } catch (err) {
       fail("list-error", err.message);
     }
+  }
+
+  // The inbox: what others posted or sent through an upload link,
+  // sealed to the user's inbox key, whose private half the server keeps
+  // sealed with the user's key
+
+  // inboxKeys returns the inbox key pair, or null before any is set up
+  async function inboxKeys(base) {
+    if (inboxPair) return inboxPair;
+    const resp = await request(base + "/keys");
+    if (resp.status === 404) return null;
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const keys = await resp.json();
+    const opened = WcpCrypto.decrypt(keys.sealed_private, login.key);
+    inboxPair = {
+      publicKey: fromBase64(keys.public),
+      secretKey: fromBase64(new TextDecoder().decode(opened)),
+    };
+    return inboxPair;
+  }
+
+  async function inboxRows(base) {
+    const keys = await inboxKeys(base);
+    if (!keys) return [];
+    const resp = await request(base + "/inbox");
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const rows = await resp.json();
+    for (const row of rows) {
+      let label = null;
+      try {
+        label = WcpBox.open(fromBase64(row.label || ""), keys.publicKey, keys.secretKey);
+      } catch (err) {
+        // A damaged label leaves just this row unreadable
+      }
+      const text = label ? new TextDecoder().decode(label) : "";
+      const parts = text.split(":");
+      row.name = parts.length >= 3 ? parts.slice(2).join(":") : "(unreadable)";
+      if (parts[0] === "text") row.name = "\u201c" + row.name + "\u201d";
+    }
+    return rows;
+  }
+
+  // loadInboxItem fetches and opens one inbox item
+  async function loadInboxItem(id) {
+    const base = "/" + encodeURIComponent(pageUser);
+    const resp = await request(base + "/inbox/" + id);
+    if (resp.status === 404) throw new Error("This item is gone from your inbox.");
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const keys = await inboxKeys(base);
+    const plain = WcpBox.open(new Uint8Array(await resp.arrayBuffer()),
+      keys.publicKey, keys.secretKey);
+    if (!plain) throw new Error("Your inbox key does not open this item.");
+    return plain;
+  }
+
+  // inboxSeenKey stores the newest inbox item number this browser has
+  // shown, so rows that arrived since are marked new once
+  const inboxSeenKey = (user) => "wcp:inbox-seen:" + user;
+
+  function fillInbox(rows) {
+    const body = $("list-inbox");
+    body.replaceChildren();
+    const seen = Number(localStorage.getItem(inboxSeenKey(pageUser))) || 0;
+    const newest = Math.max(0, ...rows.map((row) => Number(row.id) || 0));
+    const fresh = rows.filter((row) => Number(row.id) > seen).length;
+    $("inbox-new").textContent = fresh + " new";
+    $("inbox-new").hidden = !fresh;
+    if (newest > seen) localStorage.setItem(inboxSeenKey(pageUser), String(newest));
+    if (!rows.length) {
+      body.append(el("tr", {}, [el("td", { className: "empty", colSpan: 4,
+        textContent: "Nothing here." })]));
+      return;
+    }
+    rows.sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at));
+    const extra = [];
+    for (const row of rows) {
+      const open = el("button", { type: "button", className: "small",
+        textContent: "Open" });
+      open.onclick = () => open === openedButton ? closeViewer() :
+        openEntry("inbox " + row.id, row.name, open, () => loadInboxItem(row.id));
+      const keep = el("button", { type: "button", className: "small quiet",
+        textContent: "Keep" });
+      const remove = el("button", { type: "button", className: "small quiet danger",
+        textContent: "Delete" });
+      remove.onclick = () => removeInboxItem(row.id);
+      const actions = el("td", { className: "actions" }, [open, keep, remove]);
+      keep.onclick = () => offerChoices(actions, [
+        ["Temp", () => keepInboxItem(row, "temp")],
+        ["Perm", () => keepInboxItem(row, "permanent")],
+      ]);
+      const file = el("td", { className: "file" }, [row.name, el("span",
+        { className: "from", textContent: " from " + row.from })]);
+      if (Number(row.id) > seen) {
+        file.prepend(el("span", { className: "new", textContent: "new " }));
+      }
+      file.title = row.name + " from " + row.from;
+      const tr = el("tr", {}, [
+        el("td", { className: "code", textContent: row.id }),
+        file,
+        el("td", { className: "when", textContent: shortDate(new Date(row.sent_at)) }),
+        actions,
+      ]);
+      if (body.children.length >= SHOWN_ROWS) extra.push(tr);
+      body.append(tr);
+    }
+    if (extra.length) addShowAll(body, extra);
+  }
+
+  // keepInboxItem stores an inbox item as a temporary or permanent code,
+  // then removes it from the inbox
+  async function keepInboxItem(row, mode) {
+    fail("list-error", "");
+    try {
+      const plain = await loadInboxItem(row.id);
+      const newline = plain.indexOf(10);
+      let label;
+      if (newline > 0 && NAME_PREFIX.every((b, i) => plain[i] === b)) {
+        const name = new TextDecoder().decode(plain.subarray(NAME_PREFIX.length,
+          newline));
+        label = sealLabel("name", plain.length - newline - 1, name);
+      } else {
+        let text = null;
+        try {
+          text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
+        } catch (err) {
+          // Not text: listed as data
+        }
+        label = text === null ? sealLabel("data", plain.length, "") :
+          sealLabel("text", plain.length, preview(text));
+      }
+      await saveUpload(plain, label, mode);
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/inbox/" +
+        row.id, { method: "DELETE" });
+      if (!resp.ok && resp.status !== 404) throw new Error(await errorText(resp));
+    } catch (err) {
+      fail("list-error", err.message);
+      return;
+    }
+    refresh();
+  }
+
+  async function removeInboxItem(id) {
+    if (!confirm("Delete inbox item " + id + "?")) return;
+    fail("list-error", "");
+    try {
+      const resp = await request("/" + encodeURIComponent(pageUser) + "/inbox/" + id,
+        { method: "DELETE" });
+      if (!resp.ok && resp.status !== 404) throw new Error(await errorText(resp));
+    } catch (err) {
+      fail("list-error", err.message);
+      return;
+    }
+    refresh();
+  }
+
+  // bufferRows asks what the buffer holds; a server too old to say
+  // gets a plain row that can still be opened
+  async function bufferRows(base) {
+    const resp = await request(base + "/check?mode=all&kind=buffer");
+    if (!resp.ok) {
+      return [{ code: "buffer", filename: "your last push", uploaded_at: "" }];
+    }
+    return resp.json();
+  }
+
+  // fillBuffer lists the buffer, or an empty row with its buttons off
+  function fillBuffer(rows) {
+    const body = $("list-buffer");
+    if (rows.length) {
+      fill(body, rows);
+      return;
+    }
+    const buttons = ["Open", "Delete"].map((text, i) => el("button", {
+      type: "button", disabled: true, textContent: text,
+      className: i ? "small quiet danger" : "small",
+    }));
+    body.replaceChildren(el("tr", {}, [
+      el("td", { className: "code", textContent: "buffer" }),
+      el("td", { className: "file empty", textContent: "Empty" }),
+      el("td", { className: "when" }),
+      el("td", { className: "actions" }, buttons),
+    ]));
   }
 
   async function fill(body, rows) {
@@ -399,17 +594,21 @@
         className: "small quiet danger", textContent: "Delete" });
       deleteButton.onclick = () => removeEntry(row.code);
       const buttons = [openButton, deleteButton];
-      if (row.code !== "buffer") {
+      const actions = el("td", { className: "actions" }, buttons);
+      if (!/^(buffer|b\d)$/.test(row.code)) {
         const shareButton = el("button", { type: "button", className: "small quiet",
           textContent: "Share" });
-        shareButton.onclick = () => shareEntry(row.code);
-        buttons.push(shareButton);
+        shareButton.onclick = () => offerChoices(actions, [
+          ["24h", () => shareEntry(row.code, "web")],
+          ["Once", () => shareEntry(row.code, "once")],
+        ]);
+        actions.append(shareButton);
       }
       const tr = el("tr", {}, [
         el("td", { className: "code", textContent: row.code }),
         file,
         el("td", { className: "when", textContent: when }),
-        el("td", { className: "actions" }, buttons),
+        actions,
       ]);
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);
@@ -456,9 +655,27 @@
     apply();
   }
 
+  // offerChoices swaps a row's buttons for one per [text, action] pair
+  // and a Cancel; choosing one puts the row's buttons back first
+  function offerChoices(actions, choices) {
+    const normal = [...actions.children];
+    const button = (text, action) => {
+      const b = el("button", { type: "button", className: "small quiet",
+        textContent: text });
+      b.onclick = () => {
+        actions.replaceChildren(...normal);
+        if (action) action();
+      };
+      return b;
+    };
+    actions.replaceChildren(...choices.map(([text, action]) => button(text, action)),
+      button("Cancel"));
+  }
+
   // shareEntry uploads one of the user's entries again as a share under
-  // a new one-time key and shows its link
-  async function shareEntry(code) {
+  // a new one-time key and shows its link; mode "once" makes it work
+  // for one download
+  async function shareEntry(code, mode) {
     fail("list-error", "");
     const base = "/" + encodeURIComponent(pageUser);
     try {
@@ -479,7 +696,7 @@
       const key = randomKey(12);
       const form = new FormData();
       form.append("user", pageUser);
-      form.append("mode", "web");
+      form.append("mode", mode);
       form.append("filename", "");
       form.append("label", label);
       form.append("data", new Blob([WcpCrypto.encrypt(plain, key)]), "upload");
@@ -489,8 +706,9 @@
 
       const link = location.origin + base + "/" + share + "#" + key;
       try { await navigator.clipboard.writeText(link); } catch (err) { /* shown below */ }
-      prompt("Share link for " + code + " (copied; anyone with it can open it for 24h):",
-        link);
+      const reach = mode === "once" ? "once, within 24h" : "for 24h";
+      prompt("Share link for " + code + " (copied; anyone with it can open it " +
+        reach + "):", link);
     } catch (err) {
       fail("list-error", err.message);
     }
@@ -576,8 +794,27 @@
     openedButton = null;
   }
 
+  // loadEntry fetches and decrypts one of the user's codes
+  async function loadEntry(code) {
+    const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code);
+    if (resp.status === 404) {
+      throw new Error(code === "buffer" ? "Your buffer is empty." :
+        "This entry is gone. It may have expired.");
+    }
+    if (!resp.ok) throw new Error(await errorText(resp));
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    $("viewer-status").textContent = "Decrypting…";
+    await pause();
+    try {
+      return unseal(bytes, login.key);
+    } catch (err) {
+      throw new Error("Your key does not open this entry. It may have been " +
+        "uploaded with a different key.");
+    }
+  }
+
   // openEntry fetches, opens and shows an entry in a row under its own
-  async function openEntry(code, filename, button) {
+  async function openEntry(code, filename, button, load = loadEntry) {
     closeViewer();
     const viewer = $("viewer");
     const cell = el("td", { colSpan: 4 }, [viewer]);
@@ -591,27 +828,27 @@
     $("viewer-status").textContent = "Fetching…";
     viewer.scrollIntoView({ behavior: "smooth", block: "nearest" });
     try {
-      const resp = await request("/" + encodeURIComponent(pageUser) + "/" + code);
-      if (resp.status === 404) {
-        throw new Error(code === "buffer" ? "Your buffer is empty." :
-          "This entry is gone. It may have expired.");
-      }
-      if (!resp.ok) throw new Error(await errorText(resp));
-      const bytes = new Uint8Array(await resp.arrayBuffer());
-      $("viewer-status").textContent = "Decrypting…";
-      await pause();
-      let plain;
-      try {
-        plain = unseal(bytes, login.key);
-      } catch (err) {
-        throw new Error("Your key does not open this entry. It may have been " +
-          "uploaded with a different key.");
-      }
+      const plain = await load(code);
       render($("viewer-result"), plain, (filename || code).replace(/\.txt$/, ""));
     } catch (err) {
       fail("viewer-error", err.message);
     }
     $("viewer-status").textContent = "";
+  }
+
+  // saveUpload encrypts plain with the user's key and stores it as
+  // mode (temp, permanent or buffer), returning its code
+  async function saveUpload(plain, label, mode, sending) {
+    const form = new FormData();
+    form.append("user", pageUser);
+    form.append("mode", mode);
+    form.append("filename", "");
+    form.append("label", label);
+    form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
+    if (sending) sending();
+    const resp = await request("/upload", { method: "POST", body: form });
+    if (!resp.ok) throw new Error(await errorText(resp));
+    return (await resp.text()).trim();
   }
 
   async function upload(event) {
@@ -647,18 +884,10 @@
 
     status.textContent = "Encrypting…";
     await pause();
-    const form = new FormData();
-    form.append("user", pageUser);
-    form.append("mode", mode);
-    form.append("filename", "");
-    form.append("label", label);
-    form.append("data", new Blob([WcpCrypto.encrypt(plain, login.key)]), "upload");
-
-    status.textContent = "Uploading…";
     try {
-      const resp = await request("/upload", { method: "POST", body: form });
-      if (!resp.ok) throw new Error(await errorText(resp));
-      const code = (await resp.text()).trim();
+      const code = await saveUpload(plain, label, mode, () => {
+        status.textContent = "Uploading…";
+      });
       status.textContent = code === "buffer" ? "Saved to your buffer." :
         "Saved as " + pageUser + "/" + code + ".";
     } catch (err) {
@@ -718,6 +947,7 @@
       if (confirm("Sign this browser out?")) signedOut("");
     };
     $("upload-form").onsubmit = upload;
+    $("ask-form").onsubmit = makeUploadLink;
     $("viewer-close").onclick = closeViewer;
     $("lock").onclick = () => location.reload();
     $("forget").onclick = forget;
@@ -746,8 +976,148 @@
     showSignin();
   }
 
+  // Upload links: someone without a login sends one file to a user's
+  // inbox, sealed in this browser to the user's inbox key
+
+  // openUploadLink shows the page a link's holder sends a file from
+  async function openUploadLink(user, code) {
+    show("request");
+    for (const who of document.querySelectorAll(".who")) who.textContent = user;
+    document.title = "Send to " + user + " · wcp";
+    const path = "/" + encodeURIComponent(user) + "/requests/" + code;
+    let info;
+    try {
+      const resp = await fetch(path, { headers: { Accept: "application/json" } });
+      if (!resp.ok) throw new Error(await errorText(resp));
+      info = await resp.json();
+    } catch (err) {
+      const message = err.message;
+      fail("request-error", message.charAt(0).toUpperCase() + message.slice(1) + ".");
+      return;
+    }
+    if (info.note) {
+      $("request-note").textContent = info.note;
+      $("request-note").hidden = false;
+    }
+    $("request-limits").textContent = "Up to " + humanSize(info.max_bytes) +
+      ". This link works once.";
+    $("request-form").hidden = false;
+    $("request-form").onsubmit = (event) => sendToLink(event, path, info);
+  }
+
+  async function sendToLink(event, path, info) {
+    event.preventDefault();
+    fail("request-error", "");
+    const status = $("request-status");
+    const file = $("request-file").files[0];
+    const text = $("request-text").value;
+    if (!file && !text) {
+      fail("request-error", "Pick a file or type some text first.");
+      return;
+    }
+    const limit = Math.min(info.max_bytes, MAX_UPLOAD);
+    if (file && file.size > limit) {
+      fail("request-error", "That file is over " + humanSize(limit) + ".");
+      return;
+    }
+
+    let plain, label;
+    if (file) {
+      status.textContent = "Reading " + file.name + "…";
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const head = encoder.encode("wcp-name:" + file.name + "\n");
+      plain = new Uint8Array(head.length + bytes.length);
+      plain.set(head);
+      plain.set(bytes, head.length);
+      label = "name:" + bytes.length + ":" + file.name;
+    } else {
+      plain = encoder.encode(text);
+      label = "text:" + plain.length + ":" + preview(text);
+    }
+    status.textContent = "Preparing…";
+    await pause();
+    const recipient = fromBase64(info.public);
+    const form = new FormData();
+    form.append("label", toBase64(WcpBox.seal(encoder.encode(label), recipient)));
+    form.append("data", new Blob([WcpBox.seal(plain, recipient)]), "upload");
+
+    status.textContent = "Sending…";
+    $("request-form").querySelector("button").disabled = true;
+    try {
+      const resp = await fetch(path, { method: "POST", body: form });
+      if (!resp.ok) throw new Error(await errorText(resp));
+    } catch (err) {
+      status.textContent = "";
+      fail("request-error", err.message);
+      return;
+    }
+    $("request-form").hidden = true;
+    $("request-done").hidden = false;
+  }
+
+  // makeUploadLink makes a link on the signed-in user's page, setting
+  // up their inbox keys first if no device has yet
+  async function makeUploadLink(event) {
+    event.preventDefault();
+    fail("ask-error", "");
+    const base = "/" + encodeURIComponent(pageUser);
+    const settings = { note: $("ask-note").value.trim() };
+    try {
+      let resp = await postJSON(base + "/requests", settings);
+      if (resp.status === 409) {
+        await createInboxKeys(base);
+        resp = await postJSON(base + "/requests", settings);
+      }
+      if (!resp.ok) throw new Error(await errorText(resp));
+      const link = await resp.json();
+      const url = location.origin + base + "/" + link.code;
+      const shown = el("code", { textContent: url });
+      const copy = el("button", { type: "button", className: "link",
+        textContent: "Copy" });
+      copy.onclick = () => navigator.clipboard.writeText(url).then(() => {
+        copy.textContent = "Copied";
+      });
+      $("ask-status").replaceChildren("Works once, until " +
+        shortDate(new Date(link.expires)) + ": ", shown, " ", copy);
+      $("ask-form").querySelector("input").value = "";
+    } catch (err) {
+      fail("ask-error", err.message);
+    }
+  }
+
+  // createInboxKeys makes the user's inbox key pair, its private half
+  // sealed with their key, as wcp inbox does on its first run
+  async function createInboxKeys(base) {
+    const pair = nacl.box.keyPair();
+    const sealed = WcpCrypto.encrypt(encoder.encode(toBase64(pair.secretKey)),
+      login.key);
+    const resp = await request(base + "/keys", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ public: toBase64(pair.publicKey), sealed_private: sealed }),
+    });
+    // 409: another device set them up first, which is just as good
+    if (!resp.ok && resp.status !== 409) throw new Error(await errorText(resp));
+  }
+
+  function toBase64(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(text);
+  }
+
+  function fromBase64(text) {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  }
+
   function init() {
     const parts = location.pathname.split("/").filter(Boolean);
+    if (parts.length === 2 && /^r[0-9a-z]{6}$/.test(parts[1])) {
+      openUploadLink(decodeURIComponent(parts[0]), parts[1]);
+      return;
+    }
     if (parts.length === 2) {
       openShare(decodeURIComponent(parts[0]), parts[1].toLowerCase(),
         decodeURIComponent(location.hash.slice(1)));

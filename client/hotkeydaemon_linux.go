@@ -63,11 +63,14 @@ func unitPath() (string, error) {
 	return filepath.Join(dir, unitName), nil
 }
 
-// daemonExe is the binary the daemon runs from; only Windows needs a
-// separate copy.
+// daemonExe is the binary the daemon runs from; only Windows has a
+// separate, windowed build.
 func daemonExe(exePath string) (string, error) {
 	return exePath, nil
 }
+
+// dropConsole is a no-op: only Windows opens a terminal for the daemon.
+func dropConsole() {}
 
 func installAutostart(execPath string) error {
 	dir, err := systemdUserDir()

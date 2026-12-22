@@ -20,6 +20,10 @@ const DefaultCombo = "ctrl+alt+c"
 // both actions can be turned on at once without colliding by default.
 const DefaultPasteCombo = "ctrl+alt+v"
 
+// DefaultClipCombo is the combo used for the "clip" action, which
+// uploads the clipboard as it is, without copying the selection first.
+const DefaultClipCombo = "ctrl+alt+b"
+
 // Combo is a parsed global-hotkey combination: zero or more modifiers
 // plus exactly one key.
 type Combo struct {

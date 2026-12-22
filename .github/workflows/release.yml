@@ -1,5 +1,6 @@
 # Builds and publishes a release for every pushed v* tag: client binaries
-# for each platform, wcp-server binaries for Linux, checksums.txt, and the
+# for each platform (plus wcpw, the windowed Windows build the hotkey
+# daemon runs from), wcp-server binaries for Linux, checksums.txt, and the
 # wcp-server image on ghcr.io. A tag with a suffix (v0.1.2-beta.1) is a
 # pre-release: its image is tagged beta, never latest.
 name: release
@@ -36,6 +37,9 @@ jobs:
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "$flags" -o "dist/wcp_${os}_${arch}${ext}" ./client
           done
+          # The windowed build the Windows hotkey daemon runs from
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+            -ldflags "$flags -H=windowsgui" -o dist/wcpw_windows_amd64.exe ./client
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
               -ldflags "$flags" -o "dist/wcp-server_linux_${arch}" ./server

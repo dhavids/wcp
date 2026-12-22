@@ -17,8 +17,8 @@ var webFiles embed.FS
 // pageHeaders keep the page to its own scripts and styles and out of
 // other sites' frames.
 var pageHeaders = map[string]string{
-	"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; " +
-		"base-uri 'none'; form-action 'self'",
+	"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; " +
+		"frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 	"X-Content-Type-Options": "nosniff",
 	"Referrer-Policy":        "no-referrer",
 	"Cache-Control":          "no-cache",
@@ -33,7 +33,7 @@ var webTypes = map[string]string{
 // webAssets are the files the page loads; its links to them carry a
 // hash of their contents, so a proxy or browser that keeps an old copy
 // never serves it to a newer page.
-var webAssets = []string{"app.js", "crypto.js", "style.css"}
+var webAssets = []string{"app.js", "box.js", "crypto.js", "nacl.js", "style.css"}
 
 // pageHTML is index.html with its asset links versioned.
 var pageHTML = versionLinks()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,10 @@ import (
 	"wcp/utils/index"
 	"wcp/utils/rtlog"
 )
+
+// formSlack is how much of an upload request can be form fields and
+// a label rather than the file itself.
+const formSlack = 64 << 10
 
 // maxUploadBytes is wcp-host's per-upload cap (750MB).
 const maxUploadBytes = 750 << 20
@@ -27,6 +32,9 @@ const maxLabelBytes = 4 << 10
 // strings.
 const maxInviteBytes = 64 << 10
 
+// inboxHeader carries a signed-in user's inbox summary on each reply.
+const inboxHeader = "X-Wcp-Inbox"
+
 // api wires the index.Store and the data directory the handlers need
 // to reach blob storage and server-wide config alongside it.
 type api struct {
@@ -34,6 +42,7 @@ type api struct {
 	dataDir string
 	guesses guessLimiter
 	log     *rtlog.ServerLog
+	debug   debugState
 }
 
 // checkRow is one line of a `wcp check` listing.
@@ -57,6 +66,8 @@ func (a *api) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{user}/join/{code}", a.handleJoin)
 	a.browserRoutes(mux)
 	a.inboxRoutes(mux)
+	a.requestRoutes(mux)
+	a.routesRoutes(mux)
 	a.webRoutes(mux)
 	mux.HandleFunc("GET /{user}/{code}", a.handleRetrieve)
 	mux.HandleFunc("DELETE /{user}/{code}", a.handleDelete)
@@ -68,6 +79,24 @@ func (a *api) routes(mux *http.ServeMux) {
 // names (buffer/permanent/temp), returning the assigned code as the
 // plain-text body and nothing else.
 func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
+	// The user is a form field, so find the token's owner first: an
+	// upload with no valid token is refused before its body is read
+	owner, ok := a.store.TokenOwner(bearerToken(r))
+	if !ok {
+		a.missed(r)
+		http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
+		return
+	}
+	a.noteInbox(w, owner)
+	// The form around the file (fields, a label) is under formSlack;
+	// the exact check on the file's own size follows below
+	if r.ContentLength > formSlack {
+		if err := a.checkQuota(owner, r.ContentLength-formSlack); err != nil {
+			http.Error(w, err.Error(), http.StatusInsufficientStorage)
+			return
+		}
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		var tooBig *http.MaxBytesError
@@ -85,7 +114,9 @@ func (a *api) handleUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !a.authorized(w, r, user) {
+	if user != owner {
+		a.missed(r)
+		http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 		return
 	}
 
@@ -173,6 +204,9 @@ func (a *api) addEntry(user, mode string, entry index.Entry) (string, error) {
 		}
 		return a.store.TempAdd(user, entry, window, time.Now())
 	case "web":
+		return a.store.WebAdd(user, entry, time.Now())
+	case "once":
+		entry.Once = true
 		return a.store.WebAdd(user, entry, time.Now())
 	default:
 		return "", fmt.Errorf("server: unknown mode %q", mode)
@@ -270,6 +304,14 @@ func (a *api) handleRetrieve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server: no such code", http.StatusNotFound)
 		return
 	}
+	if entry.Once && entry.BlobRef == "" {
+		http.Error(w, "server: this link was already opened", http.StatusGone)
+		return
+	}
+	if entry.Once {
+		w.Header().Set("X-Wcp-Once", "1")
+		defer os.Remove(entry.BlobRef)
+	}
 	a.writeBlob(w, entry)
 }
 
@@ -341,13 +383,30 @@ func writeCheckList(w http.ResponseWriter, list []index.CodeEntry) {
 // authorized reports whether r carries user's token as
 // "Authorization: Bearer <token>", replying 401 when it doesn't.
 func (a *api) authorized(w http.ResponseWriter, r *http.Request, user string) bool {
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if a.store.CheckToken(user, token) {
+	if a.store.CheckToken(user, bearerToken(r)) {
+		a.noteInbox(w, user)
 		return true
 	}
 	a.missed(r)
 	http.Error(w, "server: unknown user or bad token", http.StatusUnauthorized)
 	return false
+}
+
+// noteInbox tells a signed-in device what user's inbox holds, as
+// "X-Wcp-Inbox: <items> <newest number>", so it can mention new items
+// without asking separately.
+func (a *api) noteInbox(w http.ResponseWriter, user string) {
+	count, newest, err := a.store.InboxSummary(user, time.Now())
+	if err != nil {
+		return
+	}
+	w.Header().Set(inboxHeader, fmt.Sprintf("%d %d", count, newest))
+}
+
+// bearerToken returns the request's access token, "" when it has none.
+func bearerToken(r *http.Request) string {
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return token
 }
 
 func (a *api) writeBlob(w http.ResponseWriter, entry index.Entry) {
@@ -402,7 +461,13 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 	case "p":
 		return a.store.PermanentGet(user, code)
 	case "s":
-		return a.store.WebGet(user, code, time.Now())
+		return a.store.WebTake(user, code, time.Now())
+	case "b":
+		window, err := readRetention(a.dataDir)
+		if err != nil {
+			return index.Entry{}, false, err
+		}
+		return a.store.BufferAt(user, code, window, time.Now())
 	}
 	// Everything else a server issues is a temp code: a5, aa5, or t5
 	if !wcpcode.IsWcpHostCode(code) {
@@ -417,6 +482,12 @@ func (a *api) lookupExact(user, code string) (index.Entry, bool, error) {
 
 func (a *api) listFor(user, kind string) ([]index.CodeEntry, error) {
 	switch kind {
+	case "buffer":
+		window, err := readRetention(a.dataDir)
+		if err != nil {
+			return nil, err
+		}
+		return a.store.BufferList(user, window, time.Now())
 	case "perm":
 		return a.store.PermanentList(user)
 	case "", "temp":

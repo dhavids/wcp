@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,6 +47,10 @@ func Run(args []string, buildVersion string) int {
 			return runSetQuota(args[1:])
 		case "--show-log":
 			return runShowLog(args[1:])
+		case "--set-routes":
+			return runSetRoutes(args[1:])
+		case "--set-debug":
+			return runSetDebug(args[1:])
 		case "--setup":
 			return runSetup(args[1:])
 		case "--version":
@@ -73,6 +78,19 @@ func newMux(dataDir string) (http.Handler, error) {
 	mux := http.NewServeMux()
 	a.routes(mux)
 	return a.logRequests(a.limitGuesses(mux)), nil
+}
+
+// serveHTTP serves mux on ln with limits on idle and slow clients. A
+// request's body has no time limit, since a big upload over a slow
+// link can take minutes; its headers must arrive within 20 seconds.
+func serveHTTP(ln net.Listener, mux http.Handler) error {
+	server := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 20 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+	}
+	return server.Serve(ln)
 }
 
 // serveFlagSet builds the default (no subcommand) mode's flags —
@@ -109,7 +127,7 @@ func runServe(args []string) int {
 	log.Printf("server: listening on %s (data dir %s)", *addr, *dataDir)
 	openServerLog(*dataDir).Event("listening", map[string]any{"addr": *addr})
 	flushOnStop(*dataDir)
-	if err := http.Serve(ln, mux); err != nil {
+	if err := serveHTTP(ln, mux); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -19,7 +20,7 @@ import (
 
 const (
 	postUsage  = "usage: wcp post <user> <file | code | text...> (-f: the text as is)"
-	inboxUsage = "usage: wcp inbox [<n> | rm <n>...]"
+	inboxUsage = "usage: wcp inbox [<n> | keep <n> [-p] | rm <n>...]"
 )
 
 // runPost handles `wcp post <user> <file | text...>`: seals a file,
@@ -87,7 +88,8 @@ func runPost(args []string) int {
 		printError(err.Error())
 		return 1
 	}
-	label, err := box.SealAnonymous(nil, []byte(labelText(plain, fileName)), public, rand.Reader)
+	labelPlain := []byte(labelText(plain, fileName))
+	label, err := box.SealAnonymous(nil, labelPlain, public, rand.Reader)
 	if err != nil {
 		printError(err.Error())
 		return 1
@@ -124,9 +126,16 @@ func runInbox(args []string) int {
 
 	switch {
 	case len(args) == 0:
-		return listInbox(ctx, host, user, token, public, private)
-	case len(args) == 1 && args[0] != "rm":
+		rc := listInbox(ctx, host, user, token, public, private)
+		if rc == 0 {
+			markInboxListed()
+		}
+		return rc
+	case len(args) == 1 && args[0] != "rm" && args[0] != "keep":
 		return openInboxItem(ctx, host, user, token, args[0], public, private)
+	case len(args) == 2 && args[0] == "keep",
+		len(args) == 3 && args[0] == "keep" && args[2] == "-p":
+		return keepInboxItem(ctx, host, user, token, args[1], len(args) == 3, public, private)
 	case len(args) > 1 && args[0] == "rm":
 		failed := 0
 		for _, id := range args[1:] {
@@ -152,8 +161,8 @@ func runInbox(args []string) int {
 // postLogin returns the active login, which post and inbox need with
 // its stored key.
 func postLogin() (host, user, token string, ok bool) {
-	host, err := config.ReadStoredHost()
-	if err != nil || host == "" {
+	host, err := resolveWcpHost(&Flags{})
+	if err != nil {
 		printError("Not signed in to a server. Run wcp join <line> first.")
 		return "", "", "", false
 	}
@@ -233,7 +242,8 @@ func createInboxKeys(
 	if err != nil {
 		return backend.PostKeys{}, err
 	}
-	sealed, err := cipher.Encrypt([]byte(base64.StdEncoding.EncodeToString(private[:])), stored)
+	privateText := base64.StdEncoding.EncodeToString(private[:])
+	sealed, err := cipher.Encrypt([]byte(privateText), stored)
 	if err != nil {
 		return backend.PostKeys{}, err
 	}
@@ -298,6 +308,52 @@ func openInboxItem(
 		return 1
 	}
 	return emitPlaintext(f, plain, "", stdoutSink)
+}
+
+// keepInboxItem moves an inbox item to a temporary or permanent code:
+// it opens the item here, uploads it like any other upload, and only
+// then removes it from the inbox.
+func keepInboxItem(
+	ctx context.Context, host, user, token, id string, permanent bool,
+	public, private *[32]byte,
+) int {
+	sealed, err := backend.GetInboxItem(ctx, host, user, token, id)
+	if errors.Is(err, backend.ErrNotFound) {
+		printError("There is no inbox item " + id + ". wcp inbox lists them.")
+		return 1
+	}
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	plain, ok := box.OpenAnonymous(nil, sealed, public, private)
+	if !ok {
+		printError("Inbox item " + id + " can't be opened with your inbox key.")
+		return 1
+	}
+	name := ""
+	if first, rest, found := bytes.Cut(plain, []byte("\n")); found &&
+		bytes.HasPrefix(first, []byte("wcp-name:")) {
+		plain, name = rest, strings.TrimPrefix(string(first), "wcp-name:")
+	}
+
+	f, err := ParseArgs(nil)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	f.Permanent = permanent
+	code, exit := runUpload(f, bytes.NewReader(plain), name, name)
+	if exit != 0 || code == "" {
+		printError("Inbox item " + id + " stays in your inbox.")
+		return 1
+	}
+	if err := backend.DeleteWcpHost(ctx, host, user, token, "inbox/"+id); err != nil {
+		printWarn("Kept it, but could not remove inbox item " + id + ": " + err.Error())
+		return 1
+	}
+	printInfo("Kept inbox item " + id + " as " + code + ".")
+	return 0
 }
 
 // decodeKey reads a base64 32-byte box key.

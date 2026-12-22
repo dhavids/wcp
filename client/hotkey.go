@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,13 +17,23 @@ import (
 	"wcp/utils/rtlog"
 )
 
-// Two independent hotkey actions: "copy" triggers wcpc (clipboard →
-// upload), "paste" triggers wcpp (download → clipboard). Both are
-// registered by the same daemon process when enabled.
+// Three hotkey actions: "copy" copies the selection and pushes the
+// clipboard to the buffer (wcpc), "clip" pushes the clipboard as it is,
+// and "paste" pulls the buffer onto the clipboard (wcpp). One daemon
+// registers every action that is on; "all" names the three at once.
 const (
 	actionCopy  = "copy"
+	actionClip  = "clip"
 	actionPaste = "paste"
+	actionAll   = "all"
 )
+
+// healGap is how long maybeHealHotkeyDaemon waits between attempts to
+// start a daemon that isn't running.
+const healGap = 10 * time.Minute
+
+// hotkeyActions lists every action, in the order wcp get hotkey shows.
+var hotkeyActions = []string{actionCopy, actionClip, actionPaste}
 
 // isHotkeyDaemon is true for the whole lifetime of a process started
 // with --hotkey-daemon, so entryPoint() can tell a hotkey-triggered
@@ -47,7 +58,9 @@ func errNotSupported(reason string) error {
 // running (crashed, killed, autostart didn't fire after a reboot,
 // ...). Called from every ordinary wcp/wcpc/wcpp/wcpv invocation, so
 // `wcp set hotkey <action> off` is the only way to stop it for good —
-// anything else just gets it going again next time wcp runs.
+// anything else just gets it going again next time wcp runs. It tries
+// at most once every healGap, so a daemon that can't start (blocked by
+// antivirus, say) doesn't slow every command, and says why once.
 func maybeHealHotkeyDaemon() {
 	combos, err := enabledCombos()
 	if err != nil || len(combos) == 0 {
@@ -60,11 +73,25 @@ func maybeHealHotkeyDaemon() {
 	if _, err := os.Stat(hotkeyStoppedPath()); err == nil {
 		return
 	}
+	info, err := os.Stat(hotkeyHealPath())
+	if err == nil && time.Since(info.ModTime()) < healGap {
+		return
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return
 	}
-	startDaemonBackground(exePath)
+	why := ""
+	if err := startDaemonBackground(exePath); err != nil {
+		why = err.Error()
+	}
+	before, _ := os.ReadFile(hotkeyHealPath())
+	os.MkdirAll(hotkeyStateDir(), 0o700)
+	os.WriteFile(hotkeyHealPath(), []byte(why), 0o600)
+	if why != "" && why != string(before) {
+		printWarn("the hotkey daemon could not start: " + why + " — wcp tries " +
+			"again every 10 minutes; wcp set hotkey all off stops it")
+	}
 }
 
 // daemonRunning reports whether the pid recorded by the last
@@ -107,6 +134,7 @@ func runHotkeyVerb(verb string, rest []string) int {
 // a log file first, since it normally runs with nothing attached.
 func runHotkeyDaemonMode() int {
 	isHotkeyDaemon = true
+	dropConsole()
 	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
 	if f, err := os.OpenFile(hotkeyLogPath(), flags, 0o600); err == nil {
 		os.Stdout = f
@@ -134,6 +162,8 @@ func runHotkeyDaemonMode() int {
 			switch action {
 			case actionCopy:
 				simulateCopyAndWait()
+				return runWcpc(nil)
+			case actionClip:
 				return runWcpc(nil)
 			default:
 				return runWcpp(nil)
@@ -168,19 +198,27 @@ func runHotkeyDaemonMode() int {
 // window), it simply returns — the caller then uploads whatever's on
 // the clipboard regardless, same as before this feature existed.
 func simulateCopyAndWait() {
+	start := time.Now()
 	before, _ := clipboard.Paste()
 	if !simulateCopy() {
+		rtlog.Debug("hotkey.copy_keys", "ms", rtlog.Ms(start), "sent", false)
 		return
 	}
 
+	polls := 0
 	deadline := time.Now().Add(300 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
+		polls++
 		after, err := clipboard.Paste()
 		if err == nil && after != before {
+			rtlog.Debug("hotkey.copy_keys", "ms", rtlog.Ms(start), "polls", polls,
+				"changed", true)
 			return
 		}
 	}
+	rtlog.Debug("hotkey.copy_keys", "ms", rtlog.Ms(start), "polls", polls,
+		"changed", false)
 }
 
 func runSetHotkey(rest []string) int {
@@ -189,10 +227,9 @@ func runSetHotkey(rest []string) int {
 		return 1
 	}
 	action := rest[0]
-	if action != actionCopy && action != actionPaste {
+	if action != actionAll && !slices.Contains(hotkeyActions, action) {
 		printError(fmt.Sprintf(
-			"set hotkey's action must be %q or %q, got %q",
-			actionCopy, actionPaste, action,
+			"set hotkey's action must be copy, clip, paste or all, got %q", action,
 		))
 		return 1
 	}
@@ -205,6 +242,10 @@ func runSetHotkey(rest []string) int {
 		}
 		combo := ""
 		if len(rest) == 3 {
+			if action == actionAll {
+				printError("set hotkey all on takes no combo; set each action's own")
+				return 1
+			}
 			combo = rest[2]
 		}
 		return doSetHotkeyOn(action, combo)
@@ -220,46 +261,47 @@ func runSetHotkey(rest []string) int {
 	}
 }
 
+// doSetHotkeyOn turns on action (or every action, for "all") with
+// comboArg, else its stored combo, else its default. It checks the
+// result against the actions already on before writing anything, so a
+// clash leaves the old state as it was.
 func doSetHotkeyOn(action, comboArg string) int {
 	if ok, reason := platformSupported(); !ok {
 		printError("hotkey daemon not supported here: " + reason)
 		return 1
 	}
+	actions := namedActions(action)
 
-	comboStr := comboArg
-	if comboStr == "" {
-		if stored, err := config.ReadHotkeyCombo(action); err == nil && stored != "" {
-			comboStr = stored
-		} else {
-			comboStr = defaultComboFor(action)
-		}
-	}
-	combo, err := hotkey.ParseCombo(comboStr)
+	combos, err := enabledCombos()
 	if err != nil {
 		printError(err.Error())
 		return 1
 	}
-
-	if other := otherAction(action); other != "" {
-		if onOther, _ := config.IsHotkeyEnabled(other); onOther {
-			otherCombo, _ := config.ReadHotkeyCombo(other)
-			if otherCombo == combo.String() {
-				printError(fmt.Sprintf(
-					"%s is already using %q for %s — pick a different combo",
-					other, combo.String(), other,
-				))
-				return 1
-			}
+	for _, a := range actions {
+		combo, err := hotkeyCombo(a, comboArg)
+		if err != nil {
+			printError(err.Error())
+			return 1
 		}
+		combos[a] = combo
+	}
+	if err := comboClash(combos); err != nil {
+		printError(err.Error())
+		return 1
 	}
 
-	if err := config.WriteHotkeyCombo(action, combo.String()); err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if err := config.SetHotkeyEnabled(action, true); err != nil {
-		printError(err.Error())
-		return 1
+	var shown []string
+	for _, a := range actions {
+		combo := combos[a].String()
+		if err := config.WriteHotkeyCombo(a, combo); err != nil {
+			printError(err.Error())
+			return 1
+		}
+		if err := config.SetHotkeyEnabled(a, true); err != nil {
+			printError(err.Error())
+			return 1
+		}
+		shown = append(shown, fmt.Sprintf("%s on (%s)", a, combo))
 	}
 
 	if err := restartDaemonForCurrentState(); err != nil {
@@ -267,8 +309,8 @@ func doSetHotkeyOn(action, comboArg string) int {
 		return 1
 	}
 
-	printInfo(fmt.Sprintf("hotkey %s on (%s)", action, combo.String()))
-	if action == actionPaste {
+	printInfo("hotkey " + strings.Join(shown, ", "))
+	if slices.Contains(actions, actionPaste) {
 		warnIfNoHost()
 	}
 	return 0
@@ -290,9 +332,11 @@ func warnIfNoHost() {
 }
 
 func doSetHotkeyOff(action string) int {
-	if err := config.SetHotkeyEnabled(action, false); err != nil {
-		printError(err.Error())
-		return 1
+	for _, a := range namedActions(action) {
+		if err := config.SetHotkeyEnabled(a, false); err != nil {
+			printError(err.Error())
+			return 1
+		}
 	}
 	if err := restartDaemonForCurrentState(); err != nil {
 		printError("hotkey: " + err.Error())
@@ -303,7 +347,7 @@ func doSetHotkeyOff(action string) int {
 }
 
 func doGetHotkey() int {
-	for _, action := range []string{actionCopy, actionPaste} {
+	for _, action := range hotkeyActions {
 		on, err := config.IsHotkeyEnabled(action)
 		if err != nil {
 			printError(err.Error())
@@ -327,38 +371,76 @@ func doGetHotkey() int {
 }
 
 func doClearHotkey() int {
-	for _, action := range []string{actionCopy, actionPaste} {
+	for _, action := range hotkeyActions {
 		if err := config.DeleteHotkeyCombo(action); err != nil {
 			printError(err.Error())
 			return 1
 		}
 	}
 	printInfo(fmt.Sprintf(
-		"hotkey combos reset to default (copy=%s, paste=%s)",
-		hotkey.DefaultCombo, hotkey.DefaultPasteCombo,
+		"hotkey combos reset to default (copy=%s, clip=%s, paste=%s)",
+		hotkey.DefaultCombo, hotkey.DefaultClipCombo, hotkey.DefaultPasteCombo,
 	))
 	return 0
 }
 
 func defaultComboFor(action string) string {
-	if action == actionPaste {
+	switch action {
+	case actionPaste:
 		return hotkey.DefaultPasteCombo
+	case actionClip:
+		return hotkey.DefaultClipCombo
 	}
 	return hotkey.DefaultCombo
 }
 
-func otherAction(action string) string {
-	if action == actionCopy {
-		return actionPaste
+// namedActions expands "all" to every action.
+func namedActions(action string) []string {
+	if action == actionAll {
+		return hotkeyActions
 	}
-	return actionCopy
+	return []string{action}
+}
+
+// hotkeyCombo resolves action's combo: comboArg when given, else the
+// stored one, else the action's default.
+func hotkeyCombo(action, comboArg string) (hotkey.Combo, error) {
+	comboStr := comboArg
+	if comboStr == "" {
+		stored, err := config.ReadHotkeyCombo(action)
+		if err != nil {
+			return hotkey.Combo{}, err
+		}
+		comboStr = stored
+	}
+	if comboStr == "" {
+		comboStr = defaultComboFor(action)
+	}
+	return hotkey.ParseCombo(comboStr)
+}
+
+// comboClash reports two actions that would share one combo.
+func comboClash(combos map[string]hotkey.Combo) error {
+	seen := map[string]string{}
+	for _, action := range hotkeyActions {
+		combo, ok := combos[action]
+		if !ok {
+			continue
+		}
+		if other, taken := seen[combo.String()]; taken {
+			return fmt.Errorf("%s and %s would both use %q — pick a different combo",
+				other, action, combo.String())
+		}
+		seen[combo.String()] = action
+	}
+	return nil
 }
 
 // enabledCombos resolves every currently-enabled action to its parsed
 // combo — what the daemon should register on startup.
 func enabledCombos() (map[string]hotkey.Combo, error) {
 	result := map[string]hotkey.Combo{}
-	for _, action := range []string{actionCopy, actionPaste} {
+	for _, action := range hotkeyActions {
 		on, err := config.IsHotkeyEnabled(action)
 		if err != nil {
 			return nil, err
@@ -366,14 +448,7 @@ func enabledCombos() (map[string]hotkey.Combo, error) {
 		if !on {
 			continue
 		}
-		comboStr, err := config.ReadHotkeyCombo(action)
-		if err != nil {
-			return nil, err
-		}
-		if comboStr == "" {
-			comboStr = defaultComboFor(action)
-		}
-		combo, err := hotkey.ParseCombo(comboStr)
+		combo, err := hotkeyCombo(action, "")
 		if err != nil {
 			return nil, err
 		}
@@ -395,6 +470,7 @@ func describeCombos(combos map[string]hotkey.Combo) string {
 // the latest combo set; installs/removes autostart to match.
 func restartDaemonForCurrentState() error {
 	stopRunningDaemon()
+	os.Remove(hotkeyHealPath())
 
 	combos, err := enabledCombos()
 	if err != nil {
@@ -432,6 +508,12 @@ func hotkeyLogPath() string {
 	return filepath.Join(hotkeyStateDir(), "hotkey.log")
 }
 
+// hotkeyHealPath records when maybeHealHotkeyDaemon last started the
+// daemon, holding why it failed if it did.
+func hotkeyHealPath() string {
+	return filepath.Join(hotkeyStateDir(), "hotkey.heal")
+}
+
 // hotkeyStoppedPath marks the daemon as stopped by wcp stop client.
 func hotkeyStoppedPath() string {
 	return filepath.Join(hotkeyStateDir(), "hotkey.stopped")
@@ -447,6 +529,7 @@ func startDaemonBackground(exePath string) error {
 		return err
 	}
 	cmd := exec.Command(exe, "--hotkey-daemon")
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

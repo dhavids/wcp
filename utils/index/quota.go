@@ -52,12 +52,12 @@ func (s *Store) TotalUsage(
 ) (int64, error) {
 	var total int64
 
-	entry, ok, err := s.BufferGet(user)
+	bufList, err := s.BufferList(user, tempWindow, now)
 	if err != nil {
 		return 0, err
 	}
-	if ok {
-		total += entry.Size
+	for _, e := range bufList {
+		total += e.Entry.Size
 	}
 
 	permList, err := s.PermanentList(user)

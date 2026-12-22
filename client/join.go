@@ -162,7 +162,11 @@ func runJoin(args []string) int {
 	if signedInToSeveral() {
 		printInfo("Added. wcp hosts lists your servers.")
 	}
-	return checkLogin(bundle.User, bundle.Token)
+	if code := checkLogin(bundle.User, bundle.Token); code != 0 {
+		return code
+	}
+	refreshRoutes(bundle.Host, bundle.User, bundle.Token)
+	return 0
 }
 
 // runInvite handles `wcp invite [--web]`: it prints a join line that
@@ -174,11 +178,11 @@ func runInvite(args []string) int {
 		printError("usage: wcp invite [--web]")
 		return 2
 	}
-	hostURL, err := resolveWcpHost(&Flags{})
-	if err != nil {
+	if _, err := storedWcpHost(&Flags{}); err != nil {
 		printError(err.Error())
 		return 1
 	}
+	hostURL := publicWcpHost(&Flags{})
 	user, token, err := requireStoredLogin()
 	if err != nil {
 		printError(err.Error())
@@ -283,6 +287,10 @@ func storeLogin(bundle joinBundle) error {
 	if bundle.Key == "" {
 		os.Remove(config.KeyPath())
 	} else if err := config.WriteStoredKey(bundle.Key); err != nil {
+		return err
+	}
+	// The new server reports its own routes once signed in
+	if err := config.DeleteStoredRoutes(); err != nil {
 		return err
 	}
 	_, err := config.AddActiveProfile()

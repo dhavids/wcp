@@ -94,7 +94,8 @@ func kickQueue() {
 		return
 	}
 	tried := filepath.Join(dir, "tried")
-	if info, err := os.Stat(tried); err == nil && time.Since(info.ModTime()) < queueRetryGap {
+	info, err := os.Stat(tried)
+	if err == nil && time.Since(info.ModTime()) < queueRetryGap {
 		return
 	}
 	os.WriteFile(tried, nil, 0o600)

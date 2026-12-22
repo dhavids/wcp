@@ -68,6 +68,24 @@ func (s *Store) CheckToken(user, token string) bool {
 	return subtle.ConstantTimeCompare(got, []byte(data.Hash)) == 1
 }
 
+// TokenOwner returns the user whose current token is token, so a
+// request can be refused before its body is read.
+func (s *Store) TokenOwner(token string) (string, bool) {
+	if token == "" {
+		return "", false
+	}
+	users, err := s.Users()
+	if err != nil {
+		return "", false
+	}
+	for _, user := range users {
+		if s.CheckToken(user, token) {
+			return user, true
+		}
+	}
+	return "", false
+}
+
 // Helpers
 
 func hashToken(token string) string {

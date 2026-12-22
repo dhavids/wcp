@@ -29,12 +29,14 @@ type Flags struct {
 	Full        bool
 	Update      bool
 	// Beta takes --update to the newest release, betas included
-	Beta         bool
-	Version      bool
-	Uninstall    bool
-	NoStoredKey  bool
-	Permanent    bool
-	Share        bool
+	Beta        bool
+	Version     bool
+	Uninstall   bool
+	NoStoredKey bool
+	Permanent   bool
+	Share       bool
+	// Once makes a share that works for one download
+	Once         bool
 	DownloadDir  string
 	HotkeyDaemon bool
 	// ToClipboard is set by wcpv: a received image also goes on the
@@ -64,6 +66,11 @@ Usage:
   wcp queue [send|drop <n|all>]  uploads waiting for an unreachable server
   wcp post <user> <file|text>    send to another user's inbox, sealed for them
   wcp inbox [<n> | rm <n>...]    list, open or delete what others sent you
+  wcp inbox keep <n> [-p]        move an inbox item to a temp or permanent code
+  wcp request [--note <text>] [--expires 24h] [--max 100mb]
+                                 a link anyone can use once to send you a
+                                 file, without a login; it lands in your inbox
+  wcp request list | rm <code>   your upload links, or close one
   wcp hosts                      list the servers this device is signed in to
   wcp switch <n|name|url>        use another of them (hotkeys follow)
   wcp leave [n|name|url]         sign this device out of one
@@ -78,10 +85,16 @@ Usage:
   wcp invite --web               print a link that signs a browser in
   wcp stop [server|client]       stop this machine's server, hotkey daemon,
                                  or both
+  wcp debug <time>|off           log each command's steps with their times
+                                 for a while (e.g. 10m, at most 24h)
+  wcp log [n] [-f]               print the debug log (-f keeps printing)
+  wcp log send [-1 | all]        send the debug log (-1: the older one; all:
+                                 every wcp log, zipped) as a temp code
   wcpc [<file>]                  push the clipboard (text or an image), or a
                                  file, to your buffer
-  wcpp | wcpv [<code>]           pull the buffer (or a code); wcpv puts text
-                                 and images on the clipboard
+  wcpp | wcpv [<n> | <code>]     pull the buffer, an older push (2 to 5, or
+                                 b2 to b5) or a code; wcpv puts text and
+                                 images on the clipboard
 
 Options:
       --host <url>       use this wcp-host server instead of the stored one
@@ -90,7 +103,8 @@ Options:
   -p, --permanent        store permanently on the self-hosted backend
   -w, --share            share on the self-hosted backend as a public s code
                          with a throwaway key, for anyone to fetch for 24h
-  -c, --clipboard        upload the clipboard contents (takes no arguments)
+      --once             a share that works for one download, then is gone
+  -c, --clipboard        upload the clipboard: text, or an image as clipboard.png
   -x, --to-clipboard <code>  put a code's text or image on the clipboard,
                          saving nothing
       --copy             copy the code even when output is redirected
@@ -141,13 +155,15 @@ Identity (no flags of their own):
   wcp set download-path <dir>   always save retrieved files here
   wcp get download-path         print the stored path (or the default)
   wcp clear download-path       forget it, back to the default
-  wcp set hotkey copy|paste on [combo]   enable a global hotkey (default
-                         ctrl+alt+c for copy, ctrl+alt+v for paste); copy
-                         uploads the clipboard, paste pulls the wcp-host
-                         buffer slot
-  wcp set hotkey copy|paste off          disable it
-  wcp get hotkey         print both actions' on/off state and combo
-  wcp clear hotkey       reset both combos to their defaults
+  wcp set hotkey copy|clip|paste on [combo]   enable a global hotkey
+                         (defaults: copy ctrl+alt+c, clip ctrl+alt+b, paste
+                         ctrl+alt+v); copy copies the selection and pushes
+                         it to the buffer, clip pushes the clipboard as it
+                         is, paste pulls the buffer onto the clipboard
+  wcp set hotkey copy|clip|paste off     disable it
+  wcp set hotkey all on|off              all three at once
+  wcp get hotkey         print each action's on/off state and combo
+  wcp clear hotkey       reset every combo to its default
   wcp get history [n]    show the last n logged commands (default 5)
 
 Env: WCP_PLAIN=1, WCP_KEY_LEN, WCP_NO_COPY=1
@@ -232,6 +248,8 @@ func ParseArgs(args []string) (*Flags, error) {
 			f.Permanent = true
 		case "-w", "--share":
 			f.Share = true
+		case "--once":
+			f.Share, f.Once = true, true
 		case "-l", "--link":
 			f.Link = true
 		case "-f", "--force":

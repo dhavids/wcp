@@ -35,12 +35,8 @@ func runCheck(args []string) int {
 		return 1
 	}
 
-	host, err := config.ReadStoredHost()
-	if err != nil {
-		printError(err.Error())
-		return 1
-	}
-	if host == "" {
+	stored, err := config.ReadStoredHost()
+	if err != nil || stored == "" {
 		printError("Not signed in to a server. Run wcp join <line> first.")
 		return 1
 	}
@@ -49,6 +45,8 @@ func runCheck(args []string) int {
 		printError(err.Error())
 		return 1
 	}
+	host, _ := resolveWcpHost(&Flags{})
+	defer refreshRoutes(host, user, token)
 	key, err := config.ReadStoredKey()
 	if err != nil {
 		printError(err.Error())
@@ -57,6 +55,9 @@ func runCheck(args []string) int {
 
 	ctx, cancel := context.WithTimeout(context.Background(), backend.RetrieveMaxTime)
 	defer cancel()
+	if len(args) == 0 {
+		printBufferRow(ctx, host, user, token, key)
+	}
 	var info backend.WcpHostDay
 	for _, kind := range kinds {
 		rows, got, err := backend.CheckWcpHost(ctx, host, user, token, kind, mode, from, to)
@@ -184,6 +185,30 @@ func printTempRows(
 	} else if shown == 0 {
 		printInfo("no temp codes")
 	}
+}
+
+// printBufferRow prints the buffer's pushes, newest first, or that it
+// is empty. Servers before v0.1.3 can't list the buffer, so it is left
+// out there.
+func printBufferRow(ctx context.Context, host, user, token, key string) {
+	rows, _, err := backend.CheckWcpHost(ctx, host, user, token, "buffer", "all", 0, 0)
+	if err != nil {
+		return
+	}
+	if len(rows) == 0 {
+		fmt.Printf("  %-6s %s\n\n", "buffer", "empty")
+		return
+	}
+	today := time.Now().Format("2006-01-02")
+	for _, row := range rows {
+		when := row.UploadedAt.Local()
+		shown := when.Format("2006-01-02 15:04")
+		if when.Format("2006-01-02") == today {
+			shown = when.Format("15:04")
+		}
+		printRow(row, key, shown)
+	}
+	fmt.Println()
 }
 
 // printPermRows prints permanent entries, under a heading when other

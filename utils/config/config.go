@@ -44,7 +44,7 @@ func UserPath() string {
 }
 
 // HotkeyComboPath returns the stored-combo file path for the given
-// hotkey action ("copy" or "paste"), honoring $XDG_CONFIG_HOME.
+// hotkey action ("copy", "clip" or "paste"), honoring $XDG_CONFIG_HOME.
 func HotkeyComboPath(action string) string {
 	return filepath.Join(xdgConfigHome(), "wcp", "hotkey-combo-"+action)
 }
@@ -114,9 +114,10 @@ func ReadStoredKey() (string, error) {
 }
 
 // WriteStoredKey validates and writes the key 0600 — no more exposed
-// than an SSH private key — and sealed when the keychain is on. A stored key must start with a literal "A"
-// so a `crid` string (`<username>-<key>`) can always be split on the
-// first "-A", unambiguous even if the username contains a dash.
+// than an SSH private key — and sealed when the keychain is on. A
+// stored key must start with a literal "A" so a `crid` string
+// (`<username>-<key>`) can always be split on the first "-A",
+// unambiguous even if the username contains a dash.
 func WriteStoredKey(key string) error {
 	if len(key) < MinStoredKeyLen {
 		return fmt.Errorf(

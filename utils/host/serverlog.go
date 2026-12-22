@@ -79,12 +79,14 @@ func flushTalliesEvery(log *rtlog.ServerLog) {
 // logged by handleUpload, which knows the mode and code.
 func (a *api) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		if sw.status == 0 {
 			sw.status = http.StatusOK
 		}
 		a.logRequest(r, sw)
+		a.logDebug(r, sw, start)
 	})
 }
 
@@ -156,7 +158,7 @@ func (a *api) logUpload(r *http.Request, user, mode, code string, size int64) {
 		a.log.Tally("buffer.put", user, true, map[string]any{"bytes": size})
 		return
 	}
-	if mode == "web" {
+	if mode == "web" || mode == "once" {
 		mode, code = "share", "s…"
 	}
 	a.log.Event("upload", map[string]any{

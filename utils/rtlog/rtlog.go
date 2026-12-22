@@ -92,6 +92,7 @@ func Track(entry, cmd string, argv []string, fn func() int) int {
 	t0 := time.Now()
 	rc := fn()
 	End(entry, cmd, rc, time.Since(t0))
+	Debug("cmd", "cmd", cmd, "entry", entry, "rc", rc, "ms", Ms(t0))
 	return rc
 }
 

@@ -21,7 +21,7 @@ import (
 type uploadConfig struct {
 	storedKey string
 	encrypt   bool
-	// wcpMode is "temp", "permanent", "web" or "buffer".
+	// wcpMode is "temp", "permanent", "web", "once" or "buffer".
 	wcpMode string
 	// name is the uploaded file's name, "" for text
 	name string
@@ -48,6 +48,9 @@ func resolveUploadConfig(f *Flags) (uploadConfig, error) {
 	if f.Share {
 		wcpMode = "web"
 		f.NoStoredKey = true
+	}
+	if f.Once {
+		wcpMode = "once"
 	}
 
 	storedKey := ""
@@ -112,6 +115,35 @@ func uploadFile(f *Flags, path string) int {
 
 	name := filepath.Base(path)
 	emitted, exitCode := runUploadWithConfig(f, cfg, file, name, name)
+	if exitCode != 0 {
+		return exitCode
+	}
+	printInfo(emitted)
+	return 0
+}
+
+// uploadBytes uploads data as a file called name, holding it to the
+// same size limits as a file on disk.
+func uploadBytes(f *Flags, data []byte, name string) int {
+	cfg, err := resolveUploadConfig(f)
+	if err != nil {
+		printError(err.Error())
+		return 1
+	}
+	size := len(data)
+	if cfg.encrypt && size > maxEncSize && !f.Force {
+		printError(fmt.Sprintf(
+			"%s is %s, over the %s encrypted limit — pass -f to raise it to %s, "+
+				"or -u to upload it unencrypted",
+			name, humanSize(size), humanSize(maxEncSize), humanSize(maxForceSize)))
+		return 1
+	}
+	if cfg.encrypt && size > maxForceSize {
+		printError(fmt.Sprintf("-f cannot encrypt it - %s is over the %s encrypted limit",
+			humanSize(size), humanSize(maxForceSize)))
+		return 1
+	}
+	emitted, exitCode := runUploadWithConfig(f, cfg, bytes.NewReader(data), name, name)
 	if exitCode != 0 {
 		return exitCode
 	}
@@ -282,6 +314,11 @@ func uploadToWcpHost(
 		printError(err.Error())
 		return "", 1
 	}
+	if tailnet, public := onPublicRoute(host); public && len(body) > publicUploadLimit {
+		printError("Uploads over about 75 MB need the tailnet, and " + tailnet +
+			" can't be reached from here. Connect to the tailnet and try again.")
+		return "", 1
+	}
 
 	assigned, err := backend.UploadWcpHost(
 		ctx, host, user, token, cfg.wcpMode, uploadFilename, label,
@@ -289,7 +326,8 @@ func uploadToWcpHost(
 	)
 	down := errors.Is(err, backend.ErrUnreachable) || errors.Is(err, backend.ErrNoServer)
 	if down && cfg.wcpMode != "buffer" {
-		return queueFailedUpload(f, cfg, host, user, body, uploadFilename, label, emitKey)
+		stored, _ := storedWcpHost(f)
+		return queueFailedUpload(f, cfg, stored, user, body, uploadFilename, label, emitKey)
 	}
 	if err != nil && cfg.wcpMode == "buffer" && ctx.Err() == context.DeadlineExceeded {
 		printError(fmt.Sprintf("the buffer push gave up after %s — too large for "+
@@ -310,9 +348,12 @@ func uploadToWcpHost(
 		return "", 0
 	}
 
-	out := emitWcpHostResult(f, host, user, assigned, emitKey)
-	if cfg.wcpMode == "web" && emitKey != "" && !f.Link {
-		printInfo("browser link: " + shareLink(host, user, assigned, emitKey))
+	// Codes and links go to others, who use the public address
+	shown := publicWcpHost(f)
+	out := emitWcpHostResult(f, shown, user, assigned, emitKey)
+	share := cfg.wcpMode == "web" || cfg.wcpMode == "once"
+	if share && emitKey != "" && !f.Link {
+		printInfo("browser link: " + shareLink(shown, user, assigned, emitKey))
 	}
 	return out, 0
 }

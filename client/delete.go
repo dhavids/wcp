@@ -10,11 +10,10 @@ import (
 
 	"wcp/utils/backend"
 	"wcp/utils/code"
-	"wcp/utils/config"
 )
 
 // rmUsage is rm's usage line.
-const rmUsage = "usage: wcp rm [-y] <code>... (a temp, p or s code, or buffer)"
+const rmUsage = "usage: wcp rm [-y] <code>... (a temp, p, s or b code, or buffer)"
 
 // runRm handles `wcp rm [-y] <code>...` — deletes the user's own
 // entries from the server, asking first for permanent ones unless -y.
@@ -36,8 +35,8 @@ func runRm(args []string) int {
 		return 1
 	}
 
-	host, err := config.ReadStoredHost()
-	if err != nil || host == "" {
+	host, err := resolveWcpHost(&Flags{})
+	if err != nil {
 		printError("Not signed in to a server. Run wcp join <line> first.")
 		return 1
 	}

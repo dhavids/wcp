@@ -119,8 +119,8 @@ straight away and names the first.
 |---|---|---|
 | `1a`, `1b`, … | temporary (1 day), the default | you |
 | `p0`, `p1`, … | permanent (`-p`) | you |
-| `s` + 5 characters | a share (`-w`), 24h, with its own throwaway key | anyone with the code and key |
-| buffer | the clipboard slot (`wcpc` / `wcpp` / `wcpv`) | you |
+| `s` + 6 characters | a share (`-w`), 24h, with its own throwaway key; `--once` makes it one download | anyone with the code and key |
+| buffer, `b2`…`b5` | the clipboard (`wcpc` / `wcpp` / `wcpv`): the last push, then the 4 before it, kept for the temp days | you |
 
 A temporary code is the server's day, counted from 1 on its first
 upload, then that day's uploads as letters: `1a` and `1b` on the first
@@ -138,8 +138,8 @@ The server also serves a web page at its own address:
 - **Your page** (`http://<server>/alice`): run `wcp invite --web` on a
   signed-in device, open the link it prints, and choose a PIN. From then
   on the page lists your temporary and permanent files and your buffer,
-  opens them, and uploads text or files (up to 100 MB). Five wrong PINs
-  sign that browser out.
+  opens and shares them (for 24h, or once), and uploads text or files
+  (up to 100 MB). Five wrong PINs sign that browser out.
 
 ### Managing the server
 
@@ -150,6 +150,8 @@ wcp admin users                  # users with their storage use and cap
 wcp admin reset alice            # new token + join line; signs out all of alice's devices
 wcp admin quota alice 2gb        # storage cap (default 1 GiB)
 wcp admin retention 7            # how many days temp codes last (default 1)
+wcp admin debug 10m              # log every request with its time for 10 minutes
+wcp admin log -f                 # watch the request log
 ```
 
 `wcp add` and `wcp admin` find the server by themselves: a Docker
@@ -173,6 +175,22 @@ starting with the machine.
 
 If a device can't get through, wcp says whether no server is running at
 that address or the machine can't be reached at all.
+
+### When wcp is slow
+
+```
+wcp debug 10m       # for 10 minutes, log each step's time
+wcpc                # ...do what is slow, from the terminal or a hotkey
+wcp log             # the steps: clipboard reads, the tailnet check, DNS,
+                    # connect, TLS, sending, the reply, the whole command
+wcp log send        # send the log to your account as a temp code, to open
+                    # on another device (-1: the older one; all: every
+                    # wcp log, zipped)
+wcp debug off       # stop early
+```
+
+The log keeps times, sizes and route names only, never text, keys or
+codes. On the server, `wcp admin debug 10m` does the same per request.
 
 ### A public server
 
@@ -199,6 +217,18 @@ Manage the server with the same `wcp add` / `wcp admin` on that
 machine, passing the public address with `--host` so join lines use
 it. Through Cloudflare an upload can be up to about 75 MB.
 
+With both `--public-host` and `--tailnet-port`, setup tells the server
+both addresses. Signed-in devices learn them and use the tailnet one
+whenever they can reach it, so larger uploads go through there, and
+the public one otherwise. Codes and links you hand out always use the
+public address. To change the addresses later:
+
+```
+wcp admin routes                                  # show them
+wcp admin routes --tailnet https://box.ts.net:8443
+wcp admin routes --public none                    # clear one
+```
+
 ## Common Commands
 
 ```
@@ -207,6 +237,7 @@ wcp some words here            # upload text
 journalctl -n 50 | wcp         # upload a command's output
 wcp -p notes.md                # keep it permanently → alice/p0
 wcp -w photo.jpg               # share with anyone: a code with its own key, and a browser link
+wcp --once photo.jpg           # a share that works for one download, then is gone
 
 wcp 1a                         # fetch your own code (files go to Downloads, or ~/wcp)
 wcp alice/s4kq9z-<key>         # fetch a share someone sent you
@@ -225,13 +256,27 @@ open it:
 ```
 wcp post bob report.pdf        # into bob's inbox (bob runs wcp inbox once first)
 wcp inbox                      # what others sent you; wcp inbox 1 opens it
+wcp inbox keep 1               # move it to a temp code (-p for permanent)
 ```
+
+To get a file from someone who doesn't use wcp:
+
+```
+wcp request --note "the invoice"   # prints a link; they open it, pick a file, send
+wcp request list                   # your links and whether they were used
+```
+
+The link works once, for 24 hours unless `--expires` says otherwise, and
+needs no login. What they send lands in `wcp inbox`. Your web page has a
+"Request a file" box that does the same, and an Inbox list with Open,
+Keep and Delete.
 
 On more than one server:
 
 ```
 wcp join <line>                # a second join line adds a server
-wcp hosts                      # list them; * is the one in use
+wcp hosts                      # list them; * is the one in use,
+                               # with the route (tailnet or public)
 wcp switch cp-test             # use another (by number, name or URL)
 wcp leave 2                    # sign this device out of one
 ```
@@ -246,8 +291,11 @@ As a clipboard between machines:
 wcpc                           # upload this machine's clipboard
 wcpv                           # on another machine: put it on the clipboard
 wcpp                           #   …or print it
-wcp set hotkey copy on         # ctrl+alt+c runs wcpc
+wcpv 2                         # the push before that (the last 5 are kept)
+wcp set hotkey copy on         # ctrl+alt+c copies the selection, then runs wcpc
+wcp set hotkey clip on         # ctrl+alt+b runs wcpc on the clipboard as it is
 wcp set hotkey paste on        # ctrl+alt+v runs wcpp
+wcp set hotkey all on          # all three (all off turns them off)
 ```
 
 Every command and option: `wcp -h`, or [COMMANDS.md](COMMANDS.md).

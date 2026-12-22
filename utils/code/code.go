@@ -14,7 +14,7 @@ import (
 // codeRE matches the codes the server issues, so a plain word is not
 // mistaken for one. Share codes had 5 characters before v0.1.2; those
 // still match until they expire.
-var codeRE = regexp.MustCompile(`^(?i:p[0-9]+|t[0-9]+|s[0-9a-z]{5,6})$`)
+var codeRE = regexp.MustCompile(`^(?i:p[0-9]+|t[0-9]+|s[0-9a-z]{5,6}|b[2-5])$`)
 
 // Public functions
 

@@ -5,12 +5,16 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 	"unicode"
 
+	"wcp/utils/backend"
 	"wcp/utils/clipboard"
 	"wcp/utils/rtlog"
 )
@@ -25,11 +29,13 @@ var commandWords = map[string]bool{
 	"check": true, "serve": true, "add": true, "admin": true, "join": true,
 	"invite": true, "stop": true, "help": true, "version": true, "rm": true,
 	"hosts": true, "switch": true, "leave": true, "share": true, "queue": true,
-	"post": true, "inbox": true,
+	"post": true, "inbox": true, "request": true, "debug": true, "log": true,
 }
 
 func main() {
-	os.Exit(dispatch(os.Args))
+	rc := dispatch(os.Args)
+	tellNewInbox()
+	os.Exit(rc)
 }
 
 // Helpers
@@ -38,11 +44,17 @@ func main() {
 // busybox/toybox multiplex one binary under several names.
 func dispatch(args []string) int {
 	mode := strings.TrimSuffix(filepath.Base(args[0]), ".exe")
+	backend.Agent = "wcp/" + version
+	start := time.Now()
+	rtlog.Debug("start", "mode", mode, "version", version, "os", runtime.GOOS)
 	if !isHotkeyDaemonArgs(args[1:]) && !targetsHotkeyVerb(args[1:]) {
 		maybeHealHotkeyDaemon()
+		rtlog.Debug("hotkey.heal", "ms", rtlog.Ms(start))
 	}
 	if len(args) < 2 || args[1] != "queue" {
+		queued := time.Now()
 		kickQueue()
+		rtlog.Debug("queue.kick", "ms", rtlog.Ms(queued))
 	}
 	switch mode {
 	case "wcpc":
@@ -89,8 +101,18 @@ func runWcp(args []string) int {
 			return rtlog.Track(entryPoint(), "inbox", args, func() int {
 				return runInbox(args[1:])
 			})
+		case "request":
+			return rtlog.Track(entryPoint(), "request", args, func() int {
+				return runRequest(args[1:])
+			})
 		case "hosts":
 			return runHosts(args[1:])
+		case "debug":
+			return runDebug(args[1:])
+		case "log":
+			return rtlog.Track(entryPoint(), "log", args, func() int {
+				return runLog(args[1:])
+			})
 		case "share":
 			return rtlog.Track(entryPoint(), "share", args, func() int {
 				return runShare(args[1:])
@@ -229,20 +251,24 @@ func bufferCmdName(f *Flags) string {
 // clipboard text is itself a path to a real file (e.g. the user
 // copied a filepath on purpose), upload the file it names instead of
 // the literal path string — that's the documented way to get a file
-// into -c/the copy hotkey, since it doesn't read actual binary/file
-// clipboard data directly.
+// into -c/the copy hotkey. A clipboard image goes up as clipboard.png.
 func runPasteUpload(f *Flags) int {
 	if len(f.Args) > 0 {
 		printError("-c/--clipboard takes no arguments (it uploads the clipboard)")
 		return 1
 	}
 	text, err := clipboard.Paste()
-	if err != nil {
-		printError("-c could not read the clipboard; " + clipboard.Hint())
-		return 1
-	}
-	if text == "" {
-		printError("-c: the clipboard holds no text")
+	if err != nil || text == "" {
+		// No text: a screenshot or copied picture goes up as a PNG file
+		image, imageErr := clipboard.PasteImage()
+		if len(image) > 0 {
+			return uploadBytes(f, image, "clipboard.png")
+		}
+		if err != nil || errors.Is(imageErr, clipboard.ErrNoTool) {
+			printError("-c could not read the clipboard; " + clipboard.Hint())
+			return 1
+		}
+		printError("-c: the clipboard holds no text or image")
 		return 1
 	}
 	if candidate := strings.TrimSpace(text); isUploadableFile(candidate) {
@@ -388,8 +414,9 @@ func runWcpc(args []string) int {
 	return pushClipboardToWcpHostBuffer(f)
 }
 
-// runWcpp pulls the configured wcp-host server's buffer slot — the
-// counterpart to `wcpc`'s push — and prints it to stdout.
+// runWcpp pulls the configured wcp-host server's buffer — the
+// counterpart to `wcpc`'s push — and prints it to stdout. With a
+// number or code, it pulls that instead.
 func runWcpp(args []string) int {
 	f, err := ParseArgs(args)
 	if err != nil {
@@ -403,6 +430,9 @@ func runWcpp(args []string) int {
 	if f.Version {
 		fmt.Println(version)
 		return 0
+	}
+	if len(f.Args) > 0 && f.Args[0] != "1" {
+		return explicitRetrieve(f, bufferCode(f.Args[0]), "", f.OutFile, stdoutSink)
 	}
 	return retrieveWcpHostBuffer(f, stdoutSink)
 }
@@ -428,8 +458,17 @@ func runWcpv(args []string) int {
 		fmt.Println(version)
 		return 0
 	}
-	if len(f.Args) > 0 {
-		return explicitRetrieve(f, f.Args[0], "", f.OutFile, clipboardSink)
+	if len(f.Args) > 0 && f.Args[0] != "1" {
+		return explicitRetrieve(f, bufferCode(f.Args[0]), "", f.OutFile, clipboardSink)
 	}
 	return retrieveWcpHostBuffer(f, clipboardSink)
+}
+
+// bufferCode turns "2" to "5", an older buffer push, into its code b2
+// to b5; anything else is returned as given.
+func bufferCode(arg string) string {
+	if len(arg) == 1 && arg >= "2" && arg <= "5" {
+		return "b" + arg
+	}
+	return arg
 }
