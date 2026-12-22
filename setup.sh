@@ -97,6 +97,8 @@ Steps (run in this order by default):
   fetch-server  Download the wcp-server release binary unless one is present
   generate      Run server --setup to write the systemd/Docker files
   up            Start the server from the files generate wrote
+  adopt         Offer to move the users of a server wcp serve runs on this
+                box into this one
   serve         Tailscale Serve on --tailnet-port, picked on its own with
                 --public-host (skipped without either)
   tunnel        Publish --public-host through a Cloudflare Tunnel (skipped
@@ -223,8 +225,67 @@ step_up() {
     fi
     cp wcp-server.service /etc/systemd/system/
     systemctl daemon-reload
-    systemctl enable --now wcp-server
+    systemctl enable wcp-server
+    # restart, not start: a rerun changes the unit a running server ignores
+    systemctl restart wcp-server
     print_info "systemd: wcp-server enabled and started"
+}
+
+# step_adopt moves the users and files of a server `wcp serve --install`
+# runs on this box into the one setup runs, once the person says yes: two
+# servers on one box would split users between two addresses.
+step_adopt() {
+    local unit owner src dir
+    unit="$(ls /root/.config/systemd/user/wcp-serve.service \
+        /home/*/.config/systemd/user/wcp-serve.service 2> /dev/null | head -1 ||
+        true)"
+    [ -z "$unit" ] && return 0
+    owner="$(stat -c %U "$unit")"
+    src="$(sed -n 's/^ExecStart=.*--data-dir \([^ ]*\).*/\1/p' "$unit" | tr -d '"')"
+    if [ "$MODE" = "docker" ]; then
+        print_warn "adopt: $owner runs a server with wcp serve (data in $src)"
+        print_hint "adopt: its users stay there; wcp serve --uninstall stops it"
+        return 0
+    fi
+    dir="$(unit_data_dir)"
+    if [ -z "$src" ] || [ ! -d "$src" ] || [ "$src" = "$dir" ]; then
+        return 0
+    fi
+    local users
+    users="$(find "$src" -mindepth 1 -maxdepth 1 -type d -printf '%f ' | sed 's/ $//')"
+    print_warn "adopt: $owner also runs a wcp server, from wcp serve --install"
+    print_info "adopt: its data is in $src (users: ${users:-none})"
+    local name
+    for name in $users; do
+        if [ -e "$dir/$name" ]; then
+            print_error "adopt: this server already has a user $name; move by hand"
+            return 0
+        fi
+    done
+    local reply
+    if ! { true < /dev/tty; } 2> /dev/null ||
+        ! read -rp "Move its users and files to this server, and stop it? [Y/n] " \
+        reply < /dev/tty; then
+        print_hint "adopt: no answer; wcp serve --uninstall as $owner stops it"
+        return 0
+    fi
+    case "$(tr '[:upper:]' '[:lower:]' <<< "$reply")" in
+        ""|y|yes) ;;
+        *) print_info "adopt: left as it is"; return 0 ;;
+    esac
+    # The user's systemd runs only while they are logged in or lingering
+    systemctl --user --machine="$owner@" disable --now wcp-serve.service \
+        2> /dev/null || pkill -u "$owner" -f 'wcp serve' || true
+    rm -f "$(dirname "$unit")/default.target.wants/wcp-serve.service"
+    systemctl stop wcp-server
+    cp -a "$src/." "$dir/"
+    rm -f "$dir/server.lock" "$dir/server.info"
+    # The service's user owns its data folder; the copies are $owner's
+    chown -R --reference="$dir/" "$dir/"
+    systemctl start wcp-server
+    rm -f "$unit"
+    print_info "adopt: moved ${users:-nothing} to $dir; $src is left as a backup"
+    ADOPTED="1"
 }
 
 step_serve() {
@@ -266,12 +327,10 @@ step_routes() {
             print_warn "routes: the server image is too old to record routes"
         return
     fi
-    # The unit's ExecStart names the binary and data folder the service uses
-    local unit_exec server_bin dir
-    unit_exec="$(sed -n 's/^ExecStart=//p' wcp-server.service | head -1)"
-    server_bin="${unit_exec%% *}"
-    dir="$(sed -n 's/.*-data-dir \([^ ]*\).*/\1/p' <<< "$unit_exec")"
-    dir="${dir:-/var/lib/wcp}"
+    # The unit's ExecStart names the binary the service uses
+    local server_bin dir
+    server_bin="$(sed -n 's/^ExecStart=\([^ ]*\).*/\1/p' wcp-server.service | head -1)"
+    dir="$(unit_data_dir)"
     "$server_bin" --set-routes -data-dir "$dir" "${args[@]}"
     # The service reads routes.json as whoever owns its data folder
     chown --reference="$dir" "$dir/routes.json"
@@ -302,15 +361,45 @@ step_verify() {
 
 # Helpers
 
-# print_done says how to add the first user, with the address devices use.
+# print_done says how to add the first user, with the address devices use
+# and the wcp client of whoever ran sudo, telling them to install it first
+# when they have none.
 print_done() {
-    local host="<address devices use>" wcp="wcp"
-    [ -n "$PUBLIC_HOST" ] && host="https://$PUBLIC_HOST"
-    [ "$MODE" = "bare" ] && wcp='sudo "$(command -v wcp)"'
-    print_info "done. Add users with the wcp client on this machine:"
-    echo "  curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh |"
-    echo "    bash"
-    echo "  $wcp add <name> --host $host"
+    local host="http://$(local_addr)" wcp="wcp" home="" client=""
+    if [ -n "$PUBLIC_HOST" ]; then
+        host="https://$PUBLIC_HOST"
+    elif [ "${TAILNET_PORT:-none}" != "none" ]; then
+        host="https://$(tailnet_name)$(port_suffix)"
+    fi
+    [ -n "${SUDO_USER:-}" ] && home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    for client in "$home/.local/bin/wcp" "$(command -v wcp || true)"; do
+        [ -x "$client" ] && break
+        client=""
+    done
+    if [ "$MODE" = "bare" ]; then
+        # The server's data is root's to change, so add needs sudo
+        wcp="sudo ${client:-~/.local/bin/wcp}"
+    fi
+    print_info "done"
+    if [ -z "$client" ]; then
+        local url="https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh"
+        echo "Install the wcp client on this machine:"
+        echo "  curl -fsSL $url | bash"
+    fi
+    echo "Add a user (alice here), then sign their devices in with the line it prints:"
+    echo "  $wcp add alice --host $host"
+    if [ "${ADOPTED:-}" = "1" ]; then
+        echo "Devices already signed in to the moved server switch with:"
+        echo "  wcp set host $host"
+    fi
+}
+
+# unit_data_dir is the data folder wcp-server.service hands the server.
+unit_data_dir() {
+    local dir
+    dir="$(sed -n 's/^ExecStart=.* -data-dir \([^ ]*\).*/\1/p' wcp-server.service |
+        head -1)"
+    echo "${dir:-/var/lib/wcp}"
 }
 
 # local_addr is where the generated files tell wcp to listen, with an
@@ -539,6 +628,7 @@ should_run "install-req"  && step_install_req
 should_run "fetch-server" && step_fetch_server
 should_run "generate"     && step_generate
 should_run "up"           && step_up
+should_run "adopt"        && step_adopt
 should_run "serve"        && step_serve
 should_run "tunnel"       && step_tunnel
 should_run "routes"       && step_routes

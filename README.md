@@ -230,7 +230,9 @@ curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/setup.sh |
 ```
 
 For Docker, use `--mode docker` instead. Setup keeps its files in
-`/opt/wcp`; run the same line again to change its options.
+`/opt/wcp`; run the same line again to change its options. If the
+machine already runs a server from `wcp serve`, setup offers to move its
+users and files into the new one, so nobody has to sign up again.
 
 The first time, setup prints a Cloudflare link: open it in any browser,
 sign in, pick your domain and authorize. Setup then creates the tunnel
