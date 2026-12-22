@@ -254,9 +254,14 @@ wcp add alice --host https://wcp.example.com                        # Docker
 Then `wcp join <line>` on each of alice's devices, as above.
 
 **Also over Tailscale** (optional): through Cloudflare an upload can be
-up to about 75 MB. Add `--tailnet-port 8443` to setup on a machine
-that's on your tailnet, and devices use the tailnet address whenever
-they can reach it, for larger uploads, and the public one otherwise.
+up to about 75 MB. On a machine that's on your tailnet, setup also
+serves wcp at its tailnet name, `https://<machine>.<tailnet>.ts.net`,
+once HTTPS is on for the tailnet: turn it on once at
+[login.tailscale.com/admin/dns](https://login.tailscale.com/admin/dns)
+and run the same setup line again. Devices then use the tailnet address
+whenever they can reach it, for larger uploads, and the public one
+otherwise. `--tailnet-port 8443` picks the port (443 by default), and
+`--tailnet-port none` turns this off.
 Codes and links you hand out always use the public address. To change
 the addresses later:
 

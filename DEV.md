@@ -114,7 +114,7 @@ wiring in its `tunnel` step:
 
 ```
 sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
-    --data-dir /srv/wcp-data --tailnet-port 8443 --public-host wcp.example.com
+    --data-dir /srv/wcp-data --public-host wcp.example.com
 ```
 
 - **Login route** (default): installs cloudflared from its release
@@ -138,8 +138,12 @@ sudo bash setup.sh --mode docker --addr 127.0.0.1:8081 \
   dashboard. Refused on a box that already runs a cloudflared service.
 - `--data-dir` mounts a plain folder instead of a Docker volume, so a
   backup can copy it. Setup gives it to the image's user (uid 1000).
-- `--tailnet-port` serves wcp to the tailnet with Tailscale Serve, which
-  skips the tunnel's 100 MB request cap.
+- The `serve` step serves wcp to the tailnet with Tailscale Serve, which
+  skips the tunnel's 100 MB request cap. With `--public-host` it picks
+  the port itself when the box is on a tailnet with HTTPS on (its
+  `CertDomains` in `tailscale status --json`): 443, or 8443 when 443
+  serves something else, reusing a port that already proxies to wcp.
+  `--tailnet-port PORT|none` overrides it.
 - `verify` checks the local address, the tailnet name and the public
   name; the public check resolves through Cloudflare's DNS over HTTPS
   and retries for a minute, since a fresh record may not resolve yet.

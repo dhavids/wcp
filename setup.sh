@@ -72,8 +72,9 @@ Optional:
   --build              Docker mode: build the image from source instead of
                        pulling the release image
   --tailnet-port PORT  Also serve wcp to the tailnet over HTTPS on PORT
-                       with Tailscale Serve, e.g. when it listens on
-                       127.0.0.1 behind a tunnel
+                       with Tailscale Serve, or none to not. With
+                       --public-host it is picked on its own: 443, else
+                       8443, once this box is on a tailnet with HTTPS on
   --public-host HOST   Publish wcp at https://HOST through a Cloudflare
                        Tunnel (the tunnel step) and check it answers
   --overwrite-dns      Point --public-host at this box's tunnel even if
@@ -96,7 +97,8 @@ Steps (run in this order by default):
   fetch-server  Download the wcp-server release binary unless one is present
   generate      Run server --setup to write the systemd/Docker files
   up            Start the server from the files generate wrote
-  serve         Tailscale Serve on --tailnet-port (skipped without it)
+  serve         Tailscale Serve on --tailnet-port, picked on its own with
+                --public-host (skipped without either)
   tunnel        Publish --public-host through a Cloudflare Tunnel (skipped
                 without it)
   routes        Tell the server its public and tailnet addresses, so
@@ -226,12 +228,13 @@ step_up() {
 }
 
 step_serve() {
-    if [ -z "$TAILNET_PORT" ]; then
-        print_info "serve: no --tailnet-port, skipping"
+    resolve_tailnet_port
+    if [ "$TAILNET_PORT" = "none" ]; then
+        print_info "serve: no tailnet port, skipping"
         return
     fi
     tailscale serve --bg --https="$TAILNET_PORT" "http://$(local_addr)"
-    print_info "serve: https://$(tailnet_name):$TAILNET_PORT -> $(local_addr)"
+    print_info "serve: https://$(tailnet_name)$(port_suffix) -> $(local_addr)"
 }
 
 step_tunnel() {
@@ -249,7 +252,9 @@ step_tunnel() {
 step_routes() {
     local args=()
     [ -n "$PUBLIC_HOST" ] && args+=(-public "https://$PUBLIC_HOST")
-    [ -n "$TAILNET_PORT" ] && args+=(-tailnet "https://$(tailnet_name):$TAILNET_PORT")
+    resolve_tailnet_port
+    [ "$TAILNET_PORT" != "none" ] &&
+        args+=(-tailnet "https://$(tailnet_name)$(port_suffix)")
     if [ "${#args[@]}" -eq 0 ]; then
         print_info "routes: no --public-host or --tailnet-port, skipping"
         return
@@ -285,7 +290,8 @@ step_verify() {
         exit 1
     fi
     print_info "verify: $url answers"
-    [ -n "$TAILNET_PORT" ] && check_url "https://$(tailnet_name):$TAILNET_PORT/"
+    resolve_tailnet_port
+    [ "$TAILNET_PORT" != "none" ] && check_url "https://$(tailnet_name)$(port_suffix)/"
     # A new tunnel hostname can take a moment to resolve, and a local
     # resolver may still hold the "not found" from before it existed
     [ -n "$PUBLIC_HOST" ] && check_url "https://$PUBLIC_HOST/" 12 \
@@ -315,6 +321,39 @@ local_addr() {
         2>/dev/null | head -1 | sed 's/^-addr[", ]*//')"
     [ "${addr:0:1}" = ":" ] && addr="127.0.0.1$addr"
     echo "${addr:-127.0.0.1:8081}"
+}
+
+# resolve_tailnet_port settles TAILNET_PORT once: the port given, none,
+# or with --public-host and none given, 443 or else 8443 when this box is
+# on a tailnet with HTTPS turned on, whichever is free or already ours.
+resolve_tailnet_port() {
+    [ -n "$TAILNET_PORT" ] && return
+    TAILNET_PORT="none"
+    [ -n "$PUBLIC_HOST" ] || return 0
+    local status
+    status="$(tailscale status --json 2> /dev/null | tr -d ' \n\t')" || return 0
+    grep -q '"BackendState":"Running"' <<< "$status" || return 0
+    if ! grep -q '"CertDomains":\["' <<< "$status"; then
+        print_hint "serve: turn on HTTPS at https://login.tailscale.com/admin/dns"
+        print_hint "serve: then run the same command again to reach wcp on the tailnet"
+        return 0
+    fi
+    local serving port
+    serving="$(tailscale serve status --json 2> /dev/null | tr -d ' \n\t' || true)"
+    for port in 443 8443; do
+        if grep -qF ":$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://$(local_addr)\"" \
+            <<< "$serving" || ! grep -qE "[{,]\"$port\":\{" <<< "$serving"; then
+            TAILNET_PORT="$port"
+            return 0
+        fi
+    done
+    print_warn "serve: tailnet ports 443 and 8443 serve something else; skipping"
+    print_hint "serve: pick a free one with --tailnet-port"
+}
+
+# port_suffix is :TAILNET_PORT, or nothing for 443.
+port_suffix() {
+    [ "$TAILNET_PORT" = "443" ] || echo ":$TAILNET_PORT"
 }
 
 tailnet_name() {
