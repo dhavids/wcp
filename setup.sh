@@ -436,7 +436,8 @@ install_cloudflared() {
     print_info "tunnel: installing cloudflared"
     local base="https://github.com/cloudflare/cloudflared/releases/latest/download"
     curl -fsSL -o "$deb" "$base/cloudflared-linux-$arch.deb"
-    # apt-get, unlike dpkg -i, waits for the package lock (apt_waits)
+    # apt-get, unlike dpkg -i, can wait for the package lock (apt_waits)
+    apt_wait
     apt-get install -y -q "$deb" > /dev/null
     rm -f "$deb"
 }

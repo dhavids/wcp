@@ -78,6 +78,7 @@ confirm() {
 
 step_baseline() {
     print_info "baseline packages"
+    apt_wait
     apt-get update
     apt-get upgrade -y
     apt-get install -y ufw fail2ban unattended-upgrades
@@ -138,7 +139,7 @@ step_ssh_harden() {
         print_warn "key login for $ADMIN_USER not confirmed"
     fi
 
-    command -v curl &> /dev/null || { apt-get update; apt-get install -y curl; }
+    command -v curl &> /dev/null || { apt_wait; apt-get update; apt-get install -y curl; }
     # A box behind NAT or reached over a VPN isn't reached on its public
     # address, so list every address and let the admin pick theirs
     local public_ip local_ips

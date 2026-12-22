@@ -115,7 +115,7 @@ resolve_github_pubkey() {
         exit 1
     fi
 
-    command -v curl &> /dev/null || { apt-get update; apt-get install -y curl; }
+    command -v curl &> /dev/null || { apt_wait; apt-get update; apt-get install -y curl; }
 
     PUBKEY="$(select_github_key "$GITHUB_USER" "$id")" || exit 1
     print_info "matched one key at github.com/${GITHUB_USER}.keys via '$id'"

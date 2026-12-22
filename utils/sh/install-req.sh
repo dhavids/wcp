@@ -36,6 +36,7 @@ ensure_requirement() {
         exit 1
     fi
     print_info "checking requirement: $name"
+    apt_wait
     ( source "$conf"; ensure )
 }
 

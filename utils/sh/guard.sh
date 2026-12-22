@@ -18,12 +18,44 @@ require_user() {
     fi
 }
 
-# apt_waits makes every apt-get this script runs, including those inside
-# install scripts it calls, wait up to 10 minutes for the package lock: a
-# freshly booted machine runs its own updates for a few minutes.
+# apt_waits makes apt-get calls wait for the package lock rather than fail:
+# a freshly booted machine runs its own updates for several minutes. It
+# waits here, saying who holds the lock, and sets a lock timeout through
+# APT_CONFIG for apt-get calls inside install scripts this script runs.
 apt_waits() {
     APT_CONFIG="$(mktemp)"
     [ -f /etc/apt/apt.conf ] && echo "#include /etc/apt/apt.conf;" > "$APT_CONFIG"
     echo 'DPkg::Lock::Timeout "600";' >> "$APT_CONFIG"
     export APT_CONFIG
+    apt_wait
+}
+
+# apt_holder prints the name and pid of a process holding the package lock,
+# or nothing when it is free.
+apt_holder() {
+    local pid
+    if command -v fuser &> /dev/null; then
+        pid="$(fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock \
+            /var/lib/apt/lists/lock 2> /dev/null | awk '{print $1}' || true)"
+    else
+        pid="$(pgrep -x 'apt|apt-get|dpkg|unattended-upgr' | head -n 1 || true)"
+    fi
+    [ -z "$pid" ] || echo "$(ps -o comm= -p "$pid" 2> /dev/null) (pid $pid)"
+}
+
+# apt_wait returns once no process holds the package lock, printing who
+# holds it and for how long every 15 seconds; Ctrl+C stops it.
+apt_wait() {
+    local holder start
+    holder="$(apt_holder)"
+    [ -z "$holder" ] && return 0
+    start="$SECONDS"
+    print_info "apt: waiting for $holder to finish - this machine's own updates"
+    print_info "apt: Ctrl+C stops; running the same command later picks up again"
+    while sleep 15; do
+        holder="$(apt_holder)"
+        [ -z "$holder" ] && break
+        print_info "apt: still waiting for $holder ($((SECONDS - start))s)"
+    done
+    print_info "apt: free after $((SECONDS - start))s"
 }
