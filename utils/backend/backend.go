@@ -4,6 +4,7 @@ package backend
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -103,9 +104,33 @@ func client(maxTime time.Duration) *http.Client {
 // anything else with what was being done.
 func requestError(what string, err error) error {
 	var urlErr *url.Error
+	var nameErr x509.HostnameError
+	if errors.As(err, &nameErr) && errors.As(err, &urlErr) {
+		return redirectedError(urlErr, nameErr)
+	}
 	failed := errors.Is(err, ErrNoServer) || errors.Is(err, ErrUnreachable)
 	if failed && errors.As(err, &urlErr) {
 		return fmt.Errorf("backend: %w", urlErr.Err)
 	}
 	return fmt.Errorf("backend: %s: %w", what, err)
+}
+
+// redirectedError explains a certificate made out to another name: the
+// network in between (often a school or work DNS filter) sent the name
+// somewhere else, so the request never reached the wcp server.
+func redirectedError(urlErr *url.Error, nameErr x509.HostnameError) error {
+	host := urlErr.URL
+	if u, err := url.Parse(urlErr.URL); err == nil {
+		host = u.Hostname()
+	}
+	other := "another site"
+	if names := nameErr.Certificate.DNSNames; len(names) > 0 {
+		other = names[0]
+	} else if cn := nameErr.Certificate.Subject.CommonName; cn != "" {
+		other = cn
+	}
+	return fmt.Errorf("backend: this network sends %s to %s instead of the wcp "+
+		"server (a DNS filter, common on school and work networks); use the "+
+		"server's tailnet address, e.g. https://<machine>.<tailnet>.ts.net, "+
+		"or another DNS such as 1.1.1.1", host, other)
 }
