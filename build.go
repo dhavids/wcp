@@ -11,7 +11,8 @@
 //
 // Run directly (`go run build.go`) to regenerate, or
 // `go run build.go --check` (verify-only, no write) before
-// `promote.sh` promotes dev into main.
+// `promote.sh` promotes dev into main. `go run build.go --dockerfile`
+// writes the server image's Dockerfile, for the release workflow.
 package main
 
 import (
@@ -21,6 +22,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"wcp/utils/host"
 )
 
 const (
@@ -44,6 +47,14 @@ func main() {
 // Helpers
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "--dockerfile" {
+		if err := os.WriteFile("Dockerfile", []byte(host.Dockerfile()), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "build: writing Dockerfile:", err)
+			return 1
+		}
+		fmt.Println("build: wrote Dockerfile")
+		return 0
+	}
 	checkOnly := len(args) > 0 && args[0] == "--check"
 
 	clientHelp, err := capture("./client", "-h")

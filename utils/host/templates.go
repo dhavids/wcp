@@ -23,6 +23,12 @@ USER 1000:1000
 ENTRYPOINT ["/wcp-server"]
 `
 
+// Dockerfile returns the Dockerfile that builds the server image, for
+// the release workflow (go run build.go --dockerfile).
+func Dockerfile() string {
+	return dockerfileTemplate
+}
+
 // renderSystemdUnit builds the bare-metal unit file's content,
 // pointing ExecStart at the already-installed binary so setup never
 // needs to copy itself anywhere.

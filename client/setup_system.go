@@ -440,12 +440,7 @@ func (s *systemSetup) adopt() error {
 // printDone says how to add the first user, with the address devices use
 // and the wcp client on this box, or how to install one.
 func (s *systemSetup) printDone() {
-	addr := "http://" + s.localAddr()
-	if s.publicHost != "" {
-		addr = "https://" + s.publicHost
-	} else if port := s.tailnet(); port != "none" {
-		addr = "https://" + tailnetName() + portSuffix(port)
-	}
+	addr, saved := s.deviceAddr()
 	client := setupClient()
 	printInfo("done")
 	if client == "" {
@@ -461,11 +456,44 @@ func (s *systemSetup) printDone() {
 	}
 	fmt.Println("Add a user (alice here), then sign their devices in with the line " +
 		"it prints:")
-	fmt.Printf("  %s add user alice --host %s\n", wcp, addr)
+	if saved {
+		// add user takes the address the server saved for devices
+		fmt.Printf("  %s add user alice\n", wcp)
+	} else {
+		fmt.Printf("  %s add user alice --host %s\n", wcp, addr)
+	}
 	if s.adopted {
 		fmt.Println("Devices already signed in to the moved server switch with:")
 		fmt.Println("  wcp set host " + addr)
 	}
+}
+
+// deviceAddr is the address devices reach the server at: this run's
+// public host or tailnet port, else the routes the server saved, else
+// the listen address. saved says the server holds it as a route.
+func (s *systemSetup) deviceAddr() (addr string, saved bool) {
+	if s.publicHost != "" {
+		return "https://" + s.publicHost, false
+	}
+	if port := s.tailnet(); port != "none" {
+		return "https://" + tailnetName() + portSuffix(port), false
+	}
+	target := adminTarget{dataDir: s.dataDir}
+	if s.mode == "docker" {
+		target = adminTarget{container: s.container}
+		if target.container == "" {
+			target.container = "wcp"
+		}
+	} else if target.dataDir == "" {
+		target.dataDir = bareDataDir
+	}
+	routes := target.routes()
+	for _, route := range []string{routes.Public, routes.Tailnet} {
+		if route != "" {
+			return route, true
+		}
+	}
+	return "http://" + s.localAddr(), false
 }
 
 // shouldRun reports whether step runs, given --only, --skip, and whether
