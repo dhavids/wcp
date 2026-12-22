@@ -38,7 +38,11 @@ apt_holder() {
         pid="$(fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock \
             /var/lib/apt/lists/lock 2> /dev/null | awk '{print $1}' || true)"
     else
-        pid="$(pgrep -x 'apt|apt-get|dpkg|unattended-upgr' | head -n 1 || true)"
+        # /usr/share/.../unattended-upgrade-shutdown idles all day without
+        # the lock; only /usr/bin/unattended-upgrade does the updates
+        pid="$( { pgrep -x 'apt|apt-get|dpkg'
+            pgrep -f '^/usr/bin/python3 /usr/bin/unattended-upgrade'
+            } | head -n 1 || true)"
     fi
     [ -z "$pid" ] || echo "$(ps -o comm= -p "$pid" 2> /dev/null) (pid $pid)"
 }
