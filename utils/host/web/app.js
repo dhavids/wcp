@@ -9,8 +9,9 @@
   const NAME_PREFIX = encoder.encode("wcp-name:");
   const MAX_UPLOAD = 100 * 1024 * 1024;
   const PREVIEW_LEN = 25;
-  // HOLD_MS is how long a press on a row takes to copy or download it
-  const HOLD_MS = 500;
+  // DOUBLE_MS is the most time between the two clicks of a double click
+  // on a row, which copies or downloads its entry
+  const DOUBLE_MS = 400;
   // SHOWN_ROWS is how many entries a list shows before its "Show all"
   const SHOWN_ROWS = 3;
   // expanded holds the ids of the lists showing all their entries
@@ -174,43 +175,34 @@
     ]));
   }
 
-  // holdToTake makes a long press on tr (not on its buttons) copy its
-  // entry when it is text and download it when it is a file, named by
-  // nameOf when the entry carries no name of its own. The copy
-  // waits for the release, as phones allow the clipboard only right
-  // after a touch ends; moving the pointer, as a scroll does, cancels.
-  function holdToTake(tr, load, nameOf) {
-    let timer = 0;
-    let start = null;
+  // takeOnDoubleClick makes a double click or double tap on tr (not on
+  // its buttons) copy its entry when it is text and download it when it
+  // is a file, named by nameOf when the entry carries no name of its own.
+  // The load starts on the second click; phones allow the clipboard only
+  // inside the click itself, so there a first try may fail and a second
+  // double tap copies the text already loaded.
+  function takeOnDoubleClick(tr, load, nameOf) {
+    let last = null;
     let item = null;
     let ready = null;
-    const reset = () => {
-      clearTimeout(timer);
-      start = null;
-      tr.classList.remove("pressing", "held");
-    };
-    tr.addEventListener("pointerdown", (event) => {
+    // A second mouse press would select a word
+    tr.addEventListener("mousedown", (event) => {
+      if (event.detail > 1 && !event.target.closest("button")) event.preventDefault();
+    });
+    tr.addEventListener("pointerup", async (event) => {
       if (event.button !== 0 || event.target.closest("button")) return;
-      start = { x: event.clientX, y: event.clientY };
-      tr.classList.add("pressing");
-      timer = setTimeout(() => {
-        tr.classList.add("held");
-        if (!item) {
-          item = load().then((plain) => classify(plain, nameOf()));
-          item.then((got) => { ready = got; }, () => {});
-        }
-      }, HOLD_MS);
-    });
-    tr.addEventListener("pointermove", (event) => {
-      if (start && Math.hypot(event.clientX - start.x,
-        event.clientY - start.y) > 8) reset();
-    });
-    tr.addEventListener("pointerup", async () => {
-      const held = tr.classList.contains("held");
-      reset();
-      if (!held || !item) return;
+      const now = { t: event.timeStamp, x: event.clientX, y: event.clientY };
+      const second = last && now.t - last.t < DOUBLE_MS &&
+        Math.hypot(now.x - last.x, now.y - last.y) < 12;
+      last = second ? null : now;
+      if (!second) return;
+      if (!item) {
+        item = load().then((plain) => classify(plain, nameOf()));
+        item.then((got) => { ready = got; }, () => {});
+      }
+      tr.classList.add("taking");
+      setTimeout(() => tr.classList.remove("taking"), 300);
       try {
-        // Text already loaded is copied inside this event
         const got = ready || await item;
         if (got.text === undefined) {
           saveBytes(got.bytes, got.name);
@@ -218,18 +210,11 @@
           return;
         }
         note(tr, await copyText(got.text) ? "Copied" :
-          "Could not copy, hold again");
+          "Could not copy, try again");
       } catch (err) {
         item = null;
         note(tr, err.message);
       }
-    });
-    for (const name of ["pointercancel", "pointerleave"]) {
-      tr.addEventListener(name, reset);
-    }
-    // A phone's own long-press menu would take over the hold
-    tr.addEventListener("contextmenu", (event) => {
-      if (start) event.preventDefault();
     });
   }
 
@@ -488,16 +473,27 @@
     refresh();
   }
 
+  // showRetention puts how long temp codes last, from the server, in
+  // the Temporary heading and upload choice; an older server sends none
+  function showRetention(days) {
+    const span = days > 0 ? " (" + days + "d)" : "";
+    $("temp-heading").textContent = "Temporary" + span;
+    $("upload-temp").textContent = "Temporary" + span;
+  }
+
   async function refresh() {
     closeViewer();
     fail("list-error", "");
     const base = "/" + encodeURIComponent(pageUser);
     try {
+      let days = 0;
       const [temp, perm] = await Promise.all(["temp", "perm"].map(async (kind) => {
         const resp = await request(base + "/check?mode=all&kind=" + kind);
         if (!resp.ok) throw new Error(await errorText(resp));
+        if (kind === "temp") days = Number(resp.headers.get("Wcp-Retention-Days"));
         return resp.json();
       }));
+      showRetention(days);
       fill($("list-temp"), temp);
       fill($("list-perm"), perm);
       fillBuffer(await bufferRows(base));
@@ -618,7 +614,7 @@
         el("td", { className: "when", textContent: shortDate(new Date(row.sent_at)) }),
         actions,
       ]);
-      holdToTake(tr, () => loadInboxItem(row.id),
+      takeOnDoubleClick(tr, () => loadInboxItem(row.id),
         () => row.name.replace(/\.txt$/, ""));
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);
@@ -700,8 +696,7 @@
       className: i ? "small quiet danger" : "small",
     }));
     body.replaceChildren(el("tr", {}, [
-      el("td", { className: "code" }),
-      el("td", { className: "file empty", textContent: "Empty" }),
+      el("td", { className: "file empty", colSpan: 2, textContent: "Empty" }),
       el("td", { className: "when" }),
       el("td", { className: "actions" }, buttons),
     ]));
@@ -747,7 +742,7 @@
         el("td", { className: "when", textContent: when }),
         actions,
       ]);
-      holdToTake(tr, () => loadEntry(row.code, () => {}),
+      takeOnDoubleClick(tr, () => loadEntry(row.code, () => {}),
         () => (row.name || row.code).replace(/\.txt$/, ""));
       if (body.children.length >= SHOWN_ROWS) extra.push(tr);
       body.append(tr);

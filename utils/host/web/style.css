@@ -77,7 +77,8 @@ button {
 pre {
   margin: 0 0 1rem;
   padding: 1rem;
-  max-height: 60vh;
+  /* Ten lines of text, then it scrolls */
+  max-height: calc(15em + 2rem);
   overflow: auto;
   background: var(--panel);
   border-radius: 8px;
@@ -124,8 +125,12 @@ textarea {
 }
 
 /* The upload box starts at one line and grows with what is typed or
-   pasted, up to half the window */
-#upload-text { resize: none; max-height: 50vh; overflow-y: auto; }
+   pasted, up to ten lines */
+#upload-text {
+  resize: none;
+  max-height: calc(15em + 1.2rem + 2px);
+  overflow-y: auto;
+}
 
 /* A PIN field shown as dots without being a password field, so browsers
    don't offer to save the PIN as a password */
@@ -212,7 +217,7 @@ td:first-child { padding-left: 0.4rem; }
 tr.viewer-row td { padding: 0 0 0.75rem; border-top: 0; text-align: left; }
 tr.viewer-row #viewer-close { display: none; }
 tr.viewer-row .panel { margin: 0.25rem 0 0; background: var(--panel); }
-tr.viewer-row pre { max-height: 45vh; background: var(--bg); }
+tr.viewer-row pre { background: var(--bg); }
 
 @media (max-width: 560px) {
   td.code { width: 3.75rem; }
@@ -221,19 +226,9 @@ tr.viewer-row pre { max-height: 45vh; background: var(--bg); }
   td.actions button.small { padding: 0.25rem 0.4rem; font-size: 0.8rem; }
 }
 
-/* Holding a row copies or downloads it: the row tints while pressed and
-   turns the accent colour once the hold counts */
-tbody tr.pressing td { background: var(--panel); transition: background 0.5s; }
-tbody tr.held td { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); }
+/* Double clicking a row copies or downloads it: the row flashes the
+   accent colour, and a double tap must not zoom the page instead */
+tbody tr:not(.viewer-row) { touch-action: manipulation; }
+tbody tr.taking td { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); }
 td.file .taken { color: var(--accent); font-size: 0.9rem; font-weight: 600; }
 .file-row { align-items: center; }
-
-/* On touch screens the phone's own selection and callout would take the
-   long press */
-@media (pointer: coarse) {
-  tbody tr:not(.viewer-row) td {
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-  }
-}
