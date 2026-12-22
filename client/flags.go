@@ -78,7 +78,7 @@ Commands: wcp <action> <kind> [args]; wcp <kind> <action> works too.
                                  what others sent you, your upload links, the
                                  servers this device is signed in to, uploads
                                  waiting for an unreachable server
-  open inbox <n>                 open one thing others sent you
+  open inbox <n> [-u]            open one thing others sent you (-u: unzip it)
   keep inbox <n> [-p]            move it to a temp (or permanent) code
   rm code <code>... [-y]         delete your own codes (asks first for p
                                  codes); wcp rm <code> works too

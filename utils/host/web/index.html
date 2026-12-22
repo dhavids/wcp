@@ -73,7 +73,7 @@
     <form id="pin-form">
       <div class="row">
         <input id="pin-input" type="password" inputmode="numeric"
-          autocomplete="off" minlength="4" maxlength="64">
+          autocomplete="one-time-code" minlength="4" maxlength="64">
         <button id="pin-button" type="submit"></button>
       </div>
     </form>
@@ -87,6 +87,7 @@
     <div class="bar">
       <h2>Signed in as <span class="who"></span></h2>
       <span class="links">
+        <button id="refresh" class="link" type="button">Refresh</button>
         <button id="lock" class="link" type="button">Lock</button>
         <button id="change-pin" class="link" type="button">Change PIN</button>
         <button id="forget" class="link" type="button">Sign out</button>
@@ -96,7 +97,7 @@
     <form id="upload-form" class="panel">
       <label for="upload-text">Upload</label>
       <p class="hint">Type or paste text, or pick files.</p>
-      <textarea id="upload-text" rows="3" spellcheck="false"></textarea>
+      <textarea id="upload-text" rows="1" spellcheck="false"></textarea>
       <div class="row">
         <input id="upload-file" type="file" multiple>
         <select id="upload-bundle" hidden>

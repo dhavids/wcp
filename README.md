@@ -8,6 +8,9 @@ Everything is encrypted on your device before it's sent, and goes to a
 server you run yourself: a home machine, a VPS, or any box your devices
 can reach.
 
+[Watch it in 8 seconds](docs/demo.mp4): a file sent from Linux, picked
+up on Windows, and there on the web page too.
+
 ## Install
 
 Linux/macOS:

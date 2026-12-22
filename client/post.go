@@ -20,8 +20,8 @@ import (
 
 const (
 	postUsage  = "usage: wcp post <user> <file | code | text...> (-f: the text as is)"
-	inboxUsage = "usage: wcp list inbox | wcp open inbox <n> | wcp keep inbox <n> [-p] | " +
-		"wcp rm inbox <n>..."
+	inboxUsage = "usage: wcp list inbox | wcp open inbox <n> [-u] | " +
+		"wcp keep inbox <n> [-p] | wcp rm inbox <n>..."
 )
 
 // runPost handles `wcp post <user> <file | text...>`: seals a file,
@@ -133,7 +133,9 @@ func runInbox(args []string) int {
 		}
 		return rc
 	case len(args) == 1 && args[0] != "rm" && args[0] != "keep":
-		return openInboxItem(ctx, host, user, token, args[0], public, private)
+		return openInboxItem(ctx, host, user, token, args[0], false, public, private)
+	case len(args) == 2 && (args[1] == "-u" || args[1] == "--unzip"):
+		return openInboxItem(ctx, host, user, token, args[0], true, public, private)
 	case len(args) == 2 && args[0] == "keep",
 		len(args) == 3 && args[0] == "keep" && args[2] == "-p":
 		return keepInboxItem(ctx, host, user, token, args[1], len(args) == 3, public, private)
@@ -287,7 +289,8 @@ func listInbox(
 }
 
 func openInboxItem(
-	ctx context.Context, host, user, token, id string, public, private *[32]byte,
+	ctx context.Context, host, user, token, id string, unzip bool,
+	public, private *[32]byte,
 ) int {
 	sealed, err := backend.GetInboxItem(ctx, host, user, token, id)
 	if errors.Is(err, backend.ErrNotFound) {
@@ -308,6 +311,7 @@ func openInboxItem(
 		printError(err.Error())
 		return 1
 	}
+	f.Unzip = unzip
 	return emitPlaintext(f, plain, "", stdoutSink)
 }
 

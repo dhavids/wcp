@@ -123,6 +123,14 @@ textarea {
   resize: vertical;
 }
 
+/* The upload box starts at one line and grows with what is typed or
+   pasted, up to half the window */
+#upload-text { resize: none; max-height: 50vh; overflow-y: auto; }
+
+/* A PIN field shown as dots without being a password field, so browsers
+   don't offer to save the PIN as a password */
+.masked { -webkit-text-security: disc; }
+
 select {
   padding: 0.6rem 0.5rem;
   border: 1px solid var(--line);

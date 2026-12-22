@@ -556,6 +556,11 @@
     const body = $("list-buffer");
     if (rows.length) {
       fill(body, rows);
+      // fill adds its rows before its first wait; the heading already
+      // says Buffer, so the newest row shows only its text
+      for (const cell of body.querySelectorAll("td.code")) {
+        if (cell.textContent === "buffer") cell.textContent = "";
+      }
       return;
     }
     const buttons = ["Open", "Delete"].map((text, i) => el("button", {
@@ -563,7 +568,7 @@
       className: i ? "small quiet danger" : "small",
     }));
     body.replaceChildren(el("tr", {}, [
-      el("td", { className: "code", textContent: "buffer" }),
+      el("td", { className: "code" }),
       el("td", { className: "file empty", textContent: "Empty" }),
       el("td", { className: "when" }),
       el("td", { className: "actions" }, buttons),
@@ -889,6 +894,23 @@
     $("upload-bundle").hidden = $("upload-file").files.length < 2;
   }
 
+  // fitUploadText sizes the upload box to its text: one line when empty
+  function fitUploadText() {
+    const box = $("upload-text");
+    box.style.height = "auto";
+    box.style.height = box.scrollHeight + 2 + "px";
+  }
+
+  // maskPinInput turns the PIN field into a text field drawn as dots
+  // where the browser can, since browsers offer to save any password
+  // field's contents as a password
+  function maskPinInput() {
+    if (!CSS.supports("-webkit-text-security", "disc")) return;
+    const input = $("pin-input");
+    input.type = "text";
+    input.classList.add("masked");
+  }
+
   async function upload(event) {
     event.preventDefault();
     fail("upload-error", "");
@@ -1006,7 +1028,11 @@
     $("upload-file").onchange = showBundle;
     $("ask-form").onsubmit = makeUploadLink;
     $("viewer-close").onclick = closeViewer;
+    $("refresh").onclick = refresh;
     $("lock").onclick = () => location.reload();
+    $("upload-text").oninput = fitUploadText;
+    $("upload-form").onreset = () => setTimeout(fitUploadText);
+    maskPinInput();
     $("forget").onclick = forget;
     $("change-pin").onclick = changePin;
 

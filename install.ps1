@@ -91,12 +91,18 @@ function Add-ToUserPath {
     # $env:Path is machine+user combined — read/write the User value
     # directly so this doesn't silently drop the machine-level PATH.
     $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-    if ($userPath -split ";" -contains $InstallDir) {
-        return
+    $saved = $userPath -split ";" -contains $InstallDir
+    if (-not $saved) {
+        $newPath = if ($userPath) { "$userPath;$InstallDir" } else { $InstallDir }
+        [Environment]::SetEnvironmentVariable("PATH", $newPath, "User")
     }
-    $newPath = if ($userPath) { "$userPath;$InstallDir" } else { $InstallDir }
-    [Environment]::SetEnvironmentVariable("PATH", $newPath, "User")
-    Write-Info "added $InstallDir to your User PATH — open a new terminal to pick it up"
+    # This window too, since irm | iex runs in it: wcp works straight away
+    if (-not ($env:Path -split ";" -contains $InstallDir)) {
+        $env:Path = "$env:Path;$InstallDir"
+    }
+    if (-not $saved) {
+        Write-Info "added $InstallDir to your User PATH"
+    }
 }
 
 $tempPath = Join-Path $env:TEMP ([guid]::NewGuid())
