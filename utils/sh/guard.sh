@@ -17,3 +17,13 @@ require_user() {
         return 1
     fi
 }
+
+# apt_waits makes every apt-get this script runs, including those inside
+# install scripts it calls, wait up to 10 minutes for the package lock: a
+# freshly booted machine runs its own updates for a few minutes.
+apt_waits() {
+    APT_CONFIG="$(mktemp)"
+    [ -f /etc/apt/apt.conf ] && echo "#include /etc/apt/apt.conf;" > "$APT_CONFIG"
+    echo 'DPkg::Lock::Timeout "600";' >> "$APT_CONFIG"
+    export APT_CONFIG
+}

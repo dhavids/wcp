@@ -208,7 +208,7 @@ step_generate() {
     [ -n "$CONTAINER" ] && args+=(-container "$CONTAINER")
     [ -n "$DATA_DIR" ] && args+=(-data-dir "$DATA_DIR")
     [ -n "$BUILD" ] && args+=(-build)
-    "$server_bin" "${args[@]}"
+    WCP_SETUP_SH=1 "$server_bin" "${args[@]}"
 }
 
 step_up() {
@@ -295,6 +295,17 @@ step_verify() {
 
 
 # Helpers
+
+# print_done says how to add the first user, with the address devices use.
+print_done() {
+    local host="<address devices use>" wcp="wcp"
+    [ -n "$PUBLIC_HOST" ] && host="https://$PUBLIC_HOST"
+    [ "$MODE" = "bare" ] && wcp='sudo "$(command -v wcp)"'
+    print_info "done. Add users with the wcp client on this machine:"
+    echo "  curl -fsSL https://raw.githubusercontent.com/dhavids/wcp/dev/install.sh |"
+    echo "    bash"
+    echo "  $wcp add <name> --host $host"
+}
 
 # local_addr is where the generated files tell wcp to listen, with an
 # empty host meaning this machine.
@@ -425,7 +436,8 @@ install_cloudflared() {
     print_info "tunnel: installing cloudflared"
     local base="https://github.com/cloudflare/cloudflared/releases/latest/download"
     curl -fsSL -o "$deb" "$base/cloudflared-linux-$arch.deb"
-    dpkg -i "$deb" > /dev/null
+    # apt-get, unlike dpkg -i, waits for the package lock (apt_waits)
+    apt-get install -y -q "$deb" > /dev/null
     rm -f "$deb"
 }
 
@@ -472,6 +484,7 @@ while [ $# -gt 0 ]; do
 done
 
 require_root || { usage; exit 1; }
+apt_waits
 
 if [ -z "$MODE" ]; then
     print_error "--mode is required (bare or docker)"
@@ -491,4 +504,4 @@ should_run "tunnel"       && step_tunnel
 should_run "routes"       && step_routes
 should_run "verify"       && step_verify
 
-print_info "done. Add users with the wcp client, as printed above."
+print_done

@@ -31,7 +31,8 @@ func setupFlagSet() (
 		"data directory; in docker mode a host folder to mount, instead of a volume")
 	addr = fs.String("addr", ":8081", "address to listen on")
 	container = fs.String("container", defaultContainer, "docker mode: container name")
-	network = fs.String("network", "", "deployment style: tailscale (bind to this box's tailnet IP)")
+	network = fs.String("network", "",
+		"deployment style: tailscale (bind to this box's tailnet IP)")
 	build = fs.Bool("build", false,
 		"docker mode: build the image from source instead of pulling the release image")
 	return fs, mode, dataDir, addr, container, network, build
@@ -109,6 +110,10 @@ func promptMode(in io.Reader) (string, error) {
 	return strings.TrimSpace(strings.ToLower(scanner.Text())), nil
 }
 
+// setupScriptEnv is set by setup.sh, which starts the server and adds the
+// tunnel itself, so the steps to do that by hand would only mislead.
+const setupScriptEnv = "WCP_SETUP_SH"
+
 func setupBareMetal(dataDir, addr string) int {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -126,8 +131,11 @@ func setupBareMetal(dataDir, addr string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	fmt.Printf("bare metal setup written: %s\n\n", setupUnitPath)
-	fmt.Println("Next steps:")
+	fmt.Printf("bare metal setup written: %s\n", setupUnitPath)
+	if os.Getenv(setupScriptEnv) != "" {
+		return 0
+	}
+	fmt.Println("\nNext steps:")
 	fmt.Printf("  sudo cp %s /etc/systemd/system/\n", setupUnitPath)
 	fmt.Println("  sudo systemctl daemon-reload")
 	fmt.Println("  sudo systemctl enable --now wcp-server")
@@ -162,8 +170,11 @@ func setupDocker(addr, container, image, hostDir string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	fmt.Printf("docker setup written: %s\n\n", strings.Join(written, ", "))
-	fmt.Println("Next steps:")
+	fmt.Printf("docker setup written: %s\n", strings.Join(written, ", "))
+	if os.Getenv(setupScriptEnv) != "" {
+		return 0
+	}
+	fmt.Println("\nNext steps:")
 	if image == "" {
 		fmt.Println("  docker compose up -d --build")
 	} else {

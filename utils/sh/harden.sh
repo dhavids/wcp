@@ -173,6 +173,7 @@ while [ $# -gt 0 ]; do
 done
 
 require_root || { usage; exit 1; }
+apt_waits
 
 
 # Run

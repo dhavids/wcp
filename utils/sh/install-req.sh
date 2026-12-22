@@ -48,6 +48,7 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
 fi
 
 require_root || { usage; exit 1; }
+apt_waits
 
 
 # Run

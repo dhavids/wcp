@@ -211,6 +211,7 @@ while [ $# -gt 0 ]; do
 done
 
 require_root || { usage; exit 1; }
+apt_waits
 
 if [ -z "$ADMIN_USER" ]; then
     print_error "--user is required"
